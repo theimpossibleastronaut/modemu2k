@@ -8,6 +8,8 @@
   * Bytes queued for the peer now survive a +++ escape: command mode
     keeps sending them while the call is up, and ATO resumes with
     them intact
+  * Report the bound port when -a or -l is given 0, and add
+    m2k_get_answer_port() / m2k_get_listen_port() so a host can read it
 
 2026-07-18
 - modemu2k (v0.2.4)
