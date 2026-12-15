@@ -525,7 +525,13 @@ m2k_pending_to_line(const m2k_t *ctx)
 {
   if (!ctx)
     return 0;
-  return (size_t) (ctx->tty.bufR.end - ctx->tty.bufR.ptr) + (size_t) (ctx->sock.bufW.ptr - ctx->sock.bufW.top);
+  size_t n = (size_t) (ctx->tty.bufR.end - ctx->tty.bufR.ptr);
+  /* A dead socket's queue can never be sent. m2k_hangup() and a DTR
+     drop close it outside m2k_step(), so sockBufWDropIfDead() may not
+     get to run before the host next asks. */
+  if (ctx->sock.conn.alive)
+    n += (size_t) (ctx->sock.bufW.ptr - ctx->sock.bufW.top);
+  return n;
 }
 
 /* ── Steppable event-loop API ────────────────────────────────────────

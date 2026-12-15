@@ -192,11 +192,62 @@ test_hangup_in_cmd_clears_the_queue(void)
   m2k_free(ctx);
 }
 
+/* CMD writes to the socket without reading it, so a peer that resets
+   the call is only seen as a send() failure. That failure must not
+   raise SIGPIPE, which would kill the CLI or the host embedding us. */
+static void
+test_peer_reset_in_cmd_is_survivable(void)
+{
+  int peer;
+  m2k_t *ctx = online_ctx(&peer);
+
+  fill_queue(ctx, 'r');
+  escape_to_cmd(ctx);
+  assert(m2k_pending_to_line(ctx) > 0);
+
+  struct linger lg = {1, 0};
+  setsockopt(peer, SOL_SOCKET, SO_LINGER, &lg, sizeof lg);
+  close(peer); /* RST */
+
+  for (int i = 0; i < 50 && m2k_has_carrier(ctx); i++)
+  {
+    test_step_nowait(ctx);
+    usleep(1000);
+  }
+  assert(!m2k_has_carrier(ctx));
+  assert(m2k_pending_to_line(ctx) == 0);
+
+  m2k_free(ctx);
+}
+
+/* A host hanging up from CMD -- m2k_hangup() or dropping DTR -- closes
+   the socket outside m2k_step(), and CMD then has nothing to poll, so
+   no step may follow. The count has to read zero straight away. */
+static void
+test_dtr_drop_in_cmd_clears_the_queue(void)
+{
+  int peer;
+  m2k_t *ctx = online_ctx(&peer);
+
+  fill_queue(ctx, 'd');
+  escape_to_cmd(ctx);
+  assert(m2k_pending_to_line(ctx) > 0);
+
+  m2k_set_dtr(ctx, 0);
+  assert(!m2k_has_carrier(ctx));
+  assert(m2k_pending_to_line(ctx) == 0);
+
+  close(peer);
+  m2k_free(ctx);
+}
+
 int
 main(void)
 {
   test_escape_still_sends_queued_bytes();
   test_ato_resume_keeps_queued_bytes();
   test_hangup_in_cmd_clears_the_queue();
+  test_peer_reset_in_cmd_is_survivable();
+  test_dtr_drop_in_cmd_clears_the_queue();
   return 0;
 }
