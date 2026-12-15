@@ -11,12 +11,9 @@
 #include <time.h>
 #include <arpa/telnet.h>
 
-/* Discover the ephemeral port of the bound answer listener.
-
-   This duplicates what m2k_get_answer_port() does, on purpose: it is
-   the independent oracle test_get_answer_port() checks the accessor
-   against. Routing it through the accessor would make that test
-   compare the function with itself. */
+/* Discover the ephemeral port of the bound answer listener. Kept off
+   m2k_get_answer_port() so the tests below don't depend on the
+   accessor test_get_answer_port() checks. */
 static int
 answer_port(m2k_t *ctx)
 {
