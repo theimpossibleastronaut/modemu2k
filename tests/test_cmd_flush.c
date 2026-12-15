@@ -12,7 +12,6 @@
 #include "test_helpers.h"
 #include <string.h>
 
-
 /* Drain whatever the peer has, without blocking. */
 static size_t
 drain_peer(int fd)
@@ -106,6 +105,16 @@ fill_queue(m2k_t *ctx, char fill)
   return written;
 }
 
+/* +++ to CMD. The call stays up. */
+static void
+escape_to_cmd(m2k_t *ctx)
+{
+  assert(m2k_escape(ctx) == M2K_OK);
+  for (int i = 0; i < 20 && m2k_is_online(ctx); i++)
+    test_step_nowait(ctx);
+  assert(!m2k_is_online(ctx));
+}
+
 static void
 test_escape_still_sends_queued_bytes(void)
 {
@@ -114,11 +123,7 @@ test_escape_still_sends_queued_bytes(void)
 
   size_t written = fill_queue(ctx, 'x');
 
-  /* Escape to CMD. The call is still up. */
-  assert(m2k_escape(ctx) == M2K_OK);
-  for (int i = 0; i < 20 && m2k_is_online(ctx); i++)
-    test_step_nowait(ctx);
-  assert(!m2k_is_online(ctx));
+  escape_to_cmd(ctx);
   assert(m2k_has_carrier(ctx));         /* +++ does not hang up */
   assert(m2k_pending_to_line(ctx) > 0); /* owed, not thrown away */
 
@@ -141,10 +146,7 @@ test_ato_resume_keeps_queued_bytes(void)
 
   size_t written = fill_queue(ctx, 'y');
 
-  assert(m2k_escape(ctx) == M2K_OK);
-  for (int i = 0; i < 20 && m2k_is_online(ctx); i++)
-    test_step_nowait(ctx);
-  assert(!m2k_is_online(ctx));
+  escape_to_cmd(ctx);
 
   size_t consumed = 0;
   char junk[512];
@@ -174,9 +176,7 @@ test_hangup_in_cmd_clears_the_queue(void)
   m2k_t *ctx = online_ctx(&peer);
 
   fill_queue(ctx, 'z');
-  assert(m2k_escape(ctx) == M2K_OK);
-  for (int i = 0; i < 20 && m2k_is_online(ctx); i++)
-    test_step_nowait(ctx);
+  escape_to_cmd(ctx);
   assert(m2k_pending_to_line(ctx) > 0);
 
   size_t consumed = 0;

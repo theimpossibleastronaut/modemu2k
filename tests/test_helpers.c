@@ -197,11 +197,15 @@ test_step_drain(m2k_t *ctx, char *buf, size_t cap, size_t *len)
   buf[*len] = '\0';
 }
 
-int
-test_connect_client(int port)
+/* rcvbuf > 0 shrinks the advertised window; it has to be set before
+   connect() to take effect. */
+static int
+connect_loopback(int port, int rcvbuf)
 {
   int fd = socket(AF_INET, SOCK_STREAM, 0);
   assert(fd >= 0);
+  if (rcvbuf > 0)
+    setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof rcvbuf);
   struct sockaddr_in addr = {0};
   addr.sin_family = AF_INET;
   inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
@@ -211,21 +215,15 @@ test_connect_client(int port)
 }
 
 int
+test_connect_client(int port)
+{
+  return connect_loopback(port, 0);
+}
+
+int
 test_connect_slow_peer(int port)
 {
-  int fd = socket(AF_INET, SOCK_STREAM, 0);
-  assert(fd >= 0);
-  /* SO_RCVBUF has to be set before connect() for the advertised window
-     to shrink. */
-  int sz = 2048;
-  setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &sz, sizeof sz);
-
-  struct sockaddr_in addr = {0};
-  addr.sin_family = AF_INET;
-  inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
-  addr.sin_port = htons((unsigned short) port);
-  assert(connect(fd, (struct sockaddr *) &addr, sizeof addr) == 0);
-  return fd;
+  return connect_loopback(port, 2048);
 }
 
 void

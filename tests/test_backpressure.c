@@ -30,8 +30,6 @@ log_cb(const char *msg, void *userdata)
   logbuf[loglen] = '\0';
 }
 
-
-
 static void
 test_line_mode_stops_draining_dte(void)
 {

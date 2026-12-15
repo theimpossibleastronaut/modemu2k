@@ -678,7 +678,6 @@ findPollfd(struct pollfd *fds, size_t nfds, int fd)
   return NULL;
 }
 
-
 /* POLLHUP/POLLERR fire regardless of requested events — fold them into
    the read trigger so EOF closure flows through the read path. */
 #define READ_EV (POLLIN | POLLHUP | POLLERR)
