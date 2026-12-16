@@ -136,7 +136,9 @@ main(int argc, char *const argv[])
     break;
   }
 
-  m2k_set_dte_listen(ctx, 1);
+  /* With -l the DTE is a remote peer, which must not open sockets on
+     this host. */
+  m2k_set_dte_listen(ctx, cmdarg.ttymode != CA_LISTEN);
 
   if (cmdarg.answer_port != NULL && m2k_setup_answer(ctx, cmdarg.answer_port) != M2K_OK)
   {

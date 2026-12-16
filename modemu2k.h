@@ -638,10 +638,15 @@ M2K_API m2k_err_t   m2k_listen_accept(m2k_t *ctx);
 M2K_API m2k_err_t   m2k_setup_answer(m2k_t *ctx, const char *port);
 
 /**
- * @brief Expose the answer listener's fd (after m2k_setup_answer()).
+ * @brief Expose the answer listener's fd.
  *
  * Lets an embedding host poll for the incoming-call event itself
  * (the RING indication also flows through the TTY output).
+ *
+ * With m2k_set_dte_listen() on, ATA can bind this listener and ATZ
+ * closes it again, so the fd can appear or go away between steps.
+ * Read it again before each poll rather than caching it, or poll only
+ * what m2k_get_pollfds() returns.
  *
  * @param ctx Modem context.
  * @return The bound answer listener fd, or -1 when none is bound.
@@ -683,7 +688,8 @@ M2K_API int         m2k_get_answer_port(const m2k_t *ctx);
  * the host unless the host allows it. With it off, ATA without a
  * listener answers ERROR. Survives ATZ.
  *
- * The modemu2k CLI turns this on.
+ * The modemu2k CLI turns this on, except with -l, where the DTE is a
+ * remote peer.
  *
  * @param ctx Modem context.
  * @param on  Nonzero to allow it, 0 to refuse.
