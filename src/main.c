@@ -136,6 +136,8 @@ main(int argc, char *const argv[])
     break;
   }
 
+  m2k_set_dte_listen(ctx, 1);
+
   if (cmdarg.answer_port != NULL && m2k_setup_answer(ctx, cmdarg.answer_port) != M2K_OK)
   {
     fprintf(stderr, "modemu2k: failed to bind answer port %s\n", cmdarg.answer_port);

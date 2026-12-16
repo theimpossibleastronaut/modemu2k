@@ -25,6 +25,7 @@
  */
 
 #include <stdlib.h>      /*(getenv) */
+#include <unistd.h>      /*(close) */
 #include <arpa/telnet.h> /*TELOPT_xxx */
 #include "cmdarg.h"
 #include "m2k_private.h"
@@ -321,6 +322,15 @@ atcmdZ(m2k_t *ctx, st_sock *sock)
   {
     sockClose(sock);
     verboseOut(ctx, VERB_MISC, "Connection closed with ATZ.\r\n");
+  }
+  /* A listener ATA bound is DTE state, so the reset takes it. One the
+     host bound with m2k_setup_answer() is not ours to close. */
+  if (ctx->answer.dte_bound)
+  {
+    close(ctx->answer.fd);
+    ctx->answer.fd = -1;
+    ctx->answer.dte_bound = false;
+    verboseOut(ctx, VERB_MISC, "Answer listener closed with ATZ.\r\n");
   }
 }
 

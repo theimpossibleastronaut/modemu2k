@@ -118,6 +118,7 @@ Helpers for hosts driving mode/DCD-aware UI:
 - `m2k_run_done(ctx)` — true when the state machine has reached `M2K_STATE_DONE` (PTY closed; host can dispose the ctx).
 - `m2k_get_listen_fd(ctx)` — returns the bound TTY-side listener fd after `m2k_setup_listen`, so a host event loop can poll for the incoming connection before calling `m2k_listen_accept`.
 - `m2k_get_answer_fd(ctx)` — returns the bound line-side listener fd after `m2k_setup_answer` (the RING/ATA/S0 answer path from issue #67), so a host can poll for an incoming "call" itself. Not to be confused with the TTY-side `-l` listener above.
+- `m2k_set_dte_listen(ctx, on)` — off by default. When on, an ATA with no answer listener bound binds a free port and prints `LISTENING ON PORT <n>` to the DTE (issue #82); ATZ closes a listener bound that way (`answer.dte_bound`) but never a host-bound one. The CLI turns it on.
 - `m2k_set_dtr` / `m2k_get_dtr` / `m2k_set_rts` / `m2k_get_rts` — DTE control lines. DTR 1→0 while a connection is live hangs up (&D2-equivalent); RTS is informational state only.
 
 ### Error reporting and logging

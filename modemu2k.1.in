@@ -187,6 +187,15 @@ Available
 are listed below.
 They are all case in-sensitive except for some literally used arguments.
 A (*) marks default settings.
+.\" ===== A =====
+.TP
+.B A
+Answer a waiting call and go online. If no caller is waiting,
+.B modemu2k
+waits S7 seconds for one, then reports NO CARRIER.
+If no answer port is bound (see -a), ATA binds a free port first and
+prints LISTENING ON PORT followed by its number, so a caller knows
+where to connect. That port stays bound for later callers until ATZ.
 .\" ===== D =====
 .TP
 .BI D str

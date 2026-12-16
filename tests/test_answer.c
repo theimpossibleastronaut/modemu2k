@@ -181,6 +181,84 @@ test_ata_no_listener_errors(void)
   m2k_free(ctx);
 }
 
+/* An AT-command ctx with m2k_set_dte_listen() on and no listener. */
+static m2k_t *
+new_dte_listen_ctx(void)
+{
+  m2k_t *ctx = m2k_new();
+  assert(ctx);
+  assert(m2k_setup_app_io(ctx) == M2K_OK);
+  assert(m2k_atcmd(ctx, "AT%R1") == M2K_OK);
+  m2k_set_dte_listen(ctx, 1);
+  out_reset();
+  return ctx;
+}
+
+/* Step until ATA prints the port it bound, and return it. */
+static int
+ata_listen_port(m2k_t *ctx)
+{
+  push_line(ctx, "ATA");
+  const char *p = NULL;
+  for (int i = 0; i < 10 && (p = strstr(outbuf, "LISTENING ON PORT ")) == NULL; i++)
+    step_once(ctx);
+  assert(p != NULL);
+  int port = atoi(p + strlen("LISTENING ON PORT "));
+  assert(port > 0);
+  assert(port == m2k_get_answer_port(ctx));
+  return port;
+}
+
+/* With the host's permission, ATA binds a free port, tells the DTE
+   which, and then answers a caller on it within S7. */
+static void
+test_ata_binds_when_allowed(void)
+{
+  m2k_t *ctx = new_dte_listen_ctx();
+  assert(m2k_atcmd(ctx, "ATS7=5") == M2K_OK);
+
+  int client = test_connect_client(ata_listen_port(ctx));
+  for (int i = 0; i < 50 && !m2k_is_online(ctx); i++)
+    step_once(ctx);
+  assert(m2k_is_online(ctx));
+  assert(strstr(outbuf, "CONNECT") != NULL);
+
+  close(client);
+  m2k_free(ctx);
+}
+
+/* The listener ATA bound is DTE state: it outlives the ATA that made
+   it, so later callers ring on the same port, and ATZ closes it. A
+   host-bound listener is the host's and survives ATZ. */
+static void
+test_atz_closes_only_dte_listener(void)
+{
+  m2k_t *ctx = new_dte_listen_ctx();
+  assert(m2k_atcmd(ctx, "ATS7=0") == M2K_OK); /* NO CARRIER at once */
+
+  int port = ata_listen_port(ctx);
+  for (int i = 0; i < 10 && strstr(outbuf, "NO CARRIER") == NULL; i++)
+    step_once(ctx);
+  assert(strstr(outbuf, "NO CARRIER") != NULL);
+  assert(m2k_get_answer_port(ctx) == port);
+
+  out_reset();
+  push_line(ctx, "ATZ");
+  for (int i = 0; i < 10 && strstr(outbuf, "OK") == NULL; i++)
+    step_once(ctx);
+  assert(m2k_get_answer_port(ctx) == -1);
+  assert(m2k_get_dte_listen(ctx)); /* host setting, not reset by ATZ */
+  m2k_free(ctx);
+
+  ctx = new_answer_ctx();
+  int host_port = m2k_get_answer_port(ctx);
+  push_line(ctx, "ATZ");
+  for (int i = 0; i < 10 && strstr(outbuf, "OK") == NULL; i++)
+    step_once(ctx);
+  assert(m2k_get_answer_port(ctx) == host_port);
+  m2k_free(ctx);
+}
+
 static void
 test_ata_accepts_pending_caller(void)
 {
@@ -677,6 +755,8 @@ main(void)
   test_listen_narration_reports_bound_port();
   test_ata_lexes();
   test_ata_no_listener_errors();
+  test_ata_binds_when_allowed();
+  test_atz_closes_only_dte_listener();
   test_ata_accepts_pending_caller();
   test_ata_no_caller_s7_zero_nocarrier();
   test_ata_s7_timeout_nocarrier();
