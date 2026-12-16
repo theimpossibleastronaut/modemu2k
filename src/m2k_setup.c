@@ -123,6 +123,14 @@ m2k_setup_answer(m2k_t *ctx, const char *port)
     m2k_err_set(ctx, "m2k_setup_answer: answer listener already bound\n");
     return M2K_ERR_SOCKET;
   }
+  return m2k_answerBind(ctx, port);
+}
+
+/* Bind the line-side listener. Shared by the host's m2k_setup_answer()
+   and a DTE-side ATA (m2k_set_dte_listen). */
+m2k_err_t
+m2k_answerBind(m2k_t *ctx, const char *port)
+{
   int fd = m2k_sockListen(ctx, port);
   if (fd == -1)
     return M2K_ERR_SOCKET;
@@ -147,6 +155,24 @@ m2k_get_answer_fd(const m2k_t *ctx)
   return ctx->answer.fd;
 }
 
+int
+m2k_get_answer_port(const m2k_t *ctx)
+{
+  return m2k_sockPort(ctx->answer.fd);
+}
+
+void
+m2k_set_dte_listen(m2k_t *ctx, int on)
+{
+  ctx->answer.dte_listen = !!on;
+}
+
+int
+m2k_get_dte_listen(const m2k_t *ctx)
+{
+  return ctx->answer.dte_listen;
+}
+
 /* ── App-IO (embed) mode ──────────────────────────────────────────────
    m2k_write_from_app appends to ttyBufR (replacing read() from tty.rfd);
    m2k_read_to_app drains ttyBufW (replacing write() to tty.wfd). The
@@ -165,4 +191,10 @@ int
 m2k_get_listen_fd(const m2k_t *ctx)
 {
   return ctx->sock.listen_fd;
+}
+
+int
+m2k_get_listen_port(const m2k_t *ctx)
+{
+  return m2k_sockPort(ctx->sock.listen_fd);
 }

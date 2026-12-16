@@ -367,6 +367,21 @@ putTtyCmdstat(m2k_t *ctx, Cmdstat s)
   putTty1(ctx, CHAR_LF(ctx));
 }
 
+/* Tell the DTE where to call in after ATA bound a free port: the
+   terminal is the only place a DOS-side user can read it. Framed like
+   a result code. */
+static void
+putTtyListenPort(m2k_t *ctx)
+{
+  char line[40];
+  int n = snprintf(line, sizeof line, "LISTENING ON PORT %d",
+                   m2k_sockPort(ctx->answer.fd));
+  putTty1(ctx, CHAR_CR(ctx));
+  putTty1(ctx, CHAR_LF(ctx));
+  putTtyN(ctx, line, n);
+  putTty1(ctx, CHAR_CR(ctx));
+  putTty1(ctx, CHAR_LF(ctx));
+}
 
 void
 cmdBufReset(struct m2k_cmdbuf *x)
@@ -1228,10 +1243,20 @@ m2k_step(m2k_t *ctx, struct pollfd *fds, size_t nfds)
       stepEnterOnline(ctx, 1); /* same call: keep its queued traffic */
       return M2K_OK;
     case CMDST_ATA:
-      if (ctx->sock.conn.alive || ctx->answer.fd == -1)
+      if (ctx->sock.conn.alive)
       {
         putTtyCmdstat(ctx, CMDST_ERROR);
         return M2K_OK;
+      }
+      if (ctx->answer.fd == -1)
+      {
+        if (!ctx->answer.dte_listen || m2k_answerBind(ctx, "0") != M2K_OK)
+        {
+          putTtyCmdstat(ctx, CMDST_ERROR);
+          return M2K_OK;
+        }
+        ctx->answer.dte_bound = true;
+        putTtyListenPort(ctx);
       }
       if (answerPending(ctx))
       {

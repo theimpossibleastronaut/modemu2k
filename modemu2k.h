@@ -383,8 +383,12 @@ M2K_API m2k_err_t   m2k_setup_dev(m2k_t *ctx, const char *dev);
  * Suitable for use as a virtual-modem backend for programs that connect
  * to modemu2k over TCP, such as dosemu2.
  *
+ * Passing "0" binds any free port, so a host needs no port setting of
+ * its own. m2k_get_listen_port() reports which port that was.
+ *
  * @param ctx  Modem context.
- * @param port Service name or decimal port number to listen on.
+ * @param port Service name or decimal port number to listen on, or "0"
+ *             for any free port.
  * @return M2K_OK on success, M2K_ERR_SOCKET on failure. All bind /
  *         listen / getaddrinfo failures (port in use, address family
  *         unavailable, etc.) funnel through M2K_ERR_SOCKET; pair with
@@ -570,6 +574,25 @@ M2K_API size_t      m2k_pending_to_line(const m2k_t *ctx);
 M2K_API int         m2k_get_listen_fd(const m2k_t *ctx);
 
 /**
+ * @brief Report the port the TTY-side listener is bound to.
+ *
+ * A host that passed "0" to m2k_setup_listen() gets a free port of the
+ * system's choosing. This is how it learns which one, so it can tell
+ * the user where to connect.
+ *
+ * m2k_listen_accept() consumes the listener, so this reports -1 once a
+ * connection has been accepted. The answer-side m2k_get_answer_port()
+ * differs there: that listener persists across calls.
+ *
+ * @param ctx Modem context.
+ * @return The bound port in host byte order, or -1 when no listener is
+ *         bound or the socket cannot be queried.
+ *
+ * @since 0.2.5
+ */
+M2K_API int         m2k_get_listen_port(const m2k_t *ctx);
+
+/**
  * @brief Accept a single incoming connection on the listening socket
  *        opened by m2k_setup_listen() and adopt it as the TTY.
  *
@@ -599,8 +622,12 @@ M2K_API m2k_err_t   m2k_listen_accept(m2k_t *ctx);
  * Not to be confused with m2k_setup_listen(), which accepts a TCP
  * connection to use as the TTY (DTE side).
  *
+ * Passing "0" binds any free port, so a host needs no port setting of
+ * its own. m2k_get_answer_port() reports which port that was.
+ *
  * @param ctx  Modem context.
- * @param port Service name or decimal port number to listen on.
+ * @param port Service name or decimal port number to listen on, or "0"
+ *             for any free port.
  * @return M2K_OK on success; M2K_ERR_SOCKET if a listener is already
  *         bound or on bind / listen / getaddrinfo failure.
  *
@@ -611,10 +638,15 @@ M2K_API m2k_err_t   m2k_listen_accept(m2k_t *ctx);
 M2K_API m2k_err_t   m2k_setup_answer(m2k_t *ctx, const char *port);
 
 /**
- * @brief Expose the answer listener's fd (after m2k_setup_answer()).
+ * @brief Expose the answer listener's fd.
  *
  * Lets an embedding host poll for the incoming-call event itself
  * (the RING indication also flows through the TTY output).
+ *
+ * With m2k_set_dte_listen() on, ATA can bind this listener and ATZ
+ * closes it again, so the fd can appear or go away between steps.
+ * Read it again before each poll rather than caching it, or poll only
+ * what m2k_get_pollfds() returns.
  *
  * @param ctx Modem context.
  * @return The bound answer listener fd, or -1 when none is bound.
@@ -622,6 +654,58 @@ M2K_API m2k_err_t   m2k_setup_answer(m2k_t *ctx, const char *port);
  * @since 0.2.3
  */
 M2K_API int         m2k_get_answer_fd(const m2k_t *ctx);
+
+/**
+ * @brief Report the port the answer listener is bound to.
+ *
+ * A host that passed "0" to m2k_setup_answer() gets a free port of the
+ * system's choosing. This is how it learns which one, so it can tell
+ * the user where to call in.
+ *
+ * The listener survives an answered call, so this keeps reporting the
+ * same port for the life of the binding. A host-bound listener is
+ * unaffected by ATZ; one bound by ATA (see m2k_set_dte_listen()) is
+ * closed by it, and this then reports -1.
+ *
+ * @param ctx Modem context.
+ * @return The bound port in host byte order, or -1 when no listener is
+ *         bound or the socket cannot be queried.
+ *
+ * @since 0.2.5
+ */
+M2K_API int         m2k_get_answer_port(const m2k_t *ctx);
+
+/**
+ * @brief Let ATA bind the answer listener when none is bound.
+ *
+ * With this on, an ATA typed while no listener is bound binds one on
+ * a free port, prints `LISTENING ON PORT <n>` to the DTE, then waits
+ * S7 seconds for a caller like any other ATA. The listener stays bound
+ * for later callers until ATZ closes it. A listener the host bound with
+ * m2k_setup_answer() is used as before and never closed by ATZ.
+ *
+ * Off by default, so the DTE side cannot open a listening socket on
+ * the host unless the host allows it. With it off, ATA without a
+ * listener answers ERROR. Survives ATZ.
+ *
+ * The modemu2k CLI turns this on, except with -l, where the DTE is a
+ * remote peer.
+ *
+ * @param ctx Modem context.
+ * @param on  Nonzero to allow it, 0 to refuse.
+ *
+ * @since 0.2.5
+ */
+M2K_API void        m2k_set_dte_listen(m2k_t *ctx, int on);
+
+/**
+ * @brief Return the value set by m2k_set_dte_listen() (0 by default).
+ *
+ * @param ctx Modem context.
+ *
+ * @since 0.2.5
+ */
+M2K_API int         m2k_get_dte_listen(const m2k_t *ctx);
 
 /**
  * @brief Run the modem command/online loop until the PTY closes.

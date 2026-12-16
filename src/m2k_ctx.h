@@ -48,6 +48,10 @@ struct m2k_s
     int fd;                   /* Line-side listener from m2k_setup_answer
                                    (ATA/RING answer path); -1 when unbound.
                                    Survives hangup; closed by m2k_free(). */
+    bool dte_listen;          /* m2k_set_dte_listen(): ATA may bind a
+                                   listener when none is bound. */
+    bool dte_bound;           /* fd was bound by ATA, not the host, so
+                                   ATZ closes it. */
     struct timeval deadline;  /* S7 wait window for M2K_STATE_ANSWER. */
     struct timeval ring_next; /* Next RING emission while a caller waits. */
     int rings;                /* RINGs emitted for the call now ringing;
