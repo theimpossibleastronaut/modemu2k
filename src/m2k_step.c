@@ -828,6 +828,16 @@ cmdIterBody(m2k_t *ctx, struct pollfd *fds, size_t nfds)
   st_sock *sock = &ctx->sock.conn;
   struct m2k_cmdbuf *cmdBuf = &ctx->step.cmdbuf;
 
+  /* CMD doesn't read the socket, so a hangup is only seen here. Waiting
+     for send() to fail kept carrier up on the BSDs and macOS
+     (test_peer_reset_in_cmd_is_survivable). */
+  struct pollfd *sp = sock->alive ? findPollfd(fds, nfds, sock->fd) : NULL;
+  if (sp && (sp->revents & POLLHUP))
+  {
+    sock->alive = 0;
+    verboseOut(ctx, VERB_MISC, MSG_CONNECTION_CLOSED_BY_PEER);
+  }
+
   sockFlushIfWritable(ctx, fds, nfds);
 
   if (ctx->step.app_io)

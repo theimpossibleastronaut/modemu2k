@@ -366,6 +366,7 @@ void ttyBufWReset(m2k_t *ctx);
 bool ttyBufWHasData(m2k_t *ctx);
 bool ttyBufWReady(m2k_t *ctx);
 #define putTtyStr(ctx, s) putTtyN((ctx), (s), sizeof(s) - 1)
+#define MSG_CONNECTION_CLOSED_BY_PEER "Connection closed by peer.\r\n"
 
 m2k_err_t ttyBufWrite(m2k_t *ctx, st_sock *sock);
 void putTty1(m2k_t *ctx, unsigned char c);

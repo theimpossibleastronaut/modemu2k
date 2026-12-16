@@ -7,7 +7,6 @@
 #include "m2k_ctx.h"
 
 /* reading socket */
-#define MSG_CONNECTION_CLOSED_BY_PEER "Connection closed by peer.\r\n"
 
 void
 sockBufRReset(m2k_t *ctx)
