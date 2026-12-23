@@ -10,6 +10,8 @@
     them intact
   * AT%Q and a double Ctrl-C no longer end the session in app-I/O mode
   * m2k_get_pollfds() no longer returns fd 0 (stdin) after a hangup
+  * The static library can be linked into a program that has its own flex
+    lexer
 
 2026-07-18
 - modemu2k (v0.2.4)

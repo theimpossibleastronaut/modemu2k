@@ -1,5 +1,6 @@
 %option noinput
 %option nounput
+%option prefix="m2k_yy"
 %{ /* -*- fundamental -*- */
 /* lexer spec. for modemu2k command mode */
 #include "m2k_private.h"	/*->atcmd.h (uchar)*/

@@ -134,7 +134,7 @@ Complementary surfaces:
 
 | File | Role |
 |------|------|
-| `src/cmdlex.l` | Flex lexer that parses the AT command set; compiled to `cmdlex.c` at build time. **`cmdlex.c` is committed** (for flex-less builds, e.g. OBS) — regenerate it in the same commit as any `cmdlex.l` change: `flex -o src/cmdlex.c src/cmdlex.l`. Regenerate in place: the output path lands in `#line` directives, so generating to another path always diffs |
+| `src/cmdlex.l` | Flex lexer that parses the AT command set; compiled to `cmdlex.c` at build time. **`cmdlex.c` is committed** (for flex-less builds, e.g. OBS) — regenerate it in the same commit as any `cmdlex.l` change: `flex -o src/cmdlex.c src/cmdlex.l`. Use flex 2.6.4 (the `m2kdrv` container has it): 2.7 lays the file out differently and buries the change. Regenerate in place: the output path lands in `#line` directives, so generating to another path always diffs |
 | `src/atcmd.c` | AT command handlers (`atcmdD`, `atcmdH`, `atcmdZ`, S-register ops, etc.); state in `Atcmd atcmd` / `atcmdNV` |
 | `src/sock.c` | TCP socket dial (`m2k_sockDial`, plus non-blocking `m2k_sockDialStart`/`Progress`/`Abort`), listen/accept, close, shutdown; uses `getaddrinfo` for IPv4/IPv6 |
 | `src/sockbuf.c` | Buffered socket I/O (`st_sockBufR`, `st_sockBufW`) |
@@ -167,6 +167,7 @@ The `M2K_API` macro predates the fix — all 44 public decls already carried it 
 Consequences to keep in mind:
 
 - **New public API must carry `M2K_API`** on its declaration in `modemu2k.h`, or it won't be exported (naming is irrelevant now — the annotation is what counts).
+- Visibility does nothing for static linking, so `cmdlex.l` also sets `%option prefix="m2k_yy"`. Without it a statically linked host with its own flex lexer fails to link on duplicate `yy*` symbols.
 - The white-box tests can't link the shared lib anymore; they link `lib_modemu2k_whitebox`, a static archive of the same objects (`extract_all_objects` — note it does **not** pull in `cmdlex_lib`'s objects, which is why the whitebox dep also carries `link_with: cmdlex_lib`). Static linking ignores visibility, so the tests still see the hidden internals.
 - Generic-named internals (`cmdLex`, `sockInit`, `onlineMode`, `telcmds`, `telopts`) are now safe from host collisions — relevant for any host that links other libraries.
 - dosemu2's modemu plugin requires `modemu2k >= 0.2.4` in its `configure.ac` for exactly this reason.
