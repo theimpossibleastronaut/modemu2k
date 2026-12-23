@@ -17,8 +17,6 @@
 #include <netinet/in.h>
 #include <string.h>
 #include <sys/socket.h>
-#include <termios.h>
-#include <time.h>
 
 /* Listener that never accepts: the kernel backlog still completes the
    TCP handshake, so a non-blocking dial resolves without an acceptor
@@ -40,23 +38,6 @@ bind_quiet_listener(int *port_out)
   assert(getsockname(fd, (struct sockaddr *) &addr, &len) == 0);
   *port_out = ntohs(addr.sin_port);
   return fd;
-}
-
-static m2k_t *
-make_pty_ctx(int *slave_fd_out)
-{
-  m2k_t *ctx = m2k_new();
-  assert(ctx);
-  const char *slave = NULL;
-  assert(m2k_setup_pty(ctx, &slave) == M2K_OK);
-  int sfd = open(slave, O_RDWR | O_NOCTTY | O_NONBLOCK);
-  assert(sfd >= 0);
-  struct termios t;
-  assert(tcgetattr(sfd, &t) == 0);
-  cfmakeraw(&t);
-  assert(tcsetattr(sfd, TCSANOW, &t) == 0);
-  *slave_fd_out = sfd;
-  return ctx;
 }
 
 /* Pump until the predicate holds or ~5s elapse. */
@@ -83,28 +64,13 @@ dial_via_slave(int sfd, int port, const char *terminator, m2k_t *ctx)
          (ssize_t) strlen(terminator));
 }
 
-static void
-drain_slave(int sfd, char *buf, size_t cap)
-{
-  size_t len = 0;
-  struct timespec ts = {0, 20 * 1000 * 1000};
-  for (int i = 0; i < 10 && len < cap - 1; i++)
-  {
-    ssize_t n = read(sfd, buf + len, cap - 1 - len);
-    if (n > 0)
-      len += (size_t) n;
-    nanosleep(&ts, NULL);
-  }
-  buf[len] = '\0';
-}
-
 /* The regression proper: LF trailing the dial command. */
 static void
 test_dial_survives_trailing_lf(void)
 {
   int port, sfd;
   int srv = bind_quiet_listener(&port);
-  m2k_t *ctx = make_pty_ctx(&sfd);
+  m2k_t *ctx = test_pty_ctx(&sfd);
 
   dial_via_slave(sfd, port, "\n", ctx);
   PUMP_UNTIL(ctx, m2k_is_online(ctx));
@@ -114,7 +80,7 @@ test_dial_survives_trailing_lf(void)
     test_step(ctx);
 
   char out[256];
-  drain_slave(sfd, out, sizeof out);
+  test_drain_slave(sfd, out, sizeof out);
   assert(strstr(out, "CONNECT") != NULL);
 
   close(sfd);
@@ -128,7 +94,7 @@ test_dial_survives_crlf_nul(void)
 {
   int port, sfd;
   int srv = bind_quiet_listener(&port);
-  m2k_t *ctx = make_pty_ctx(&sfd);
+  m2k_t *ctx = test_pty_ctx(&sfd);
 
   dial_via_slave(sfd, port, "\r\n", ctx);
   assert(write(sfd, "\0", 1) == 1);
@@ -148,7 +114,7 @@ static void
 test_dial_keypress_still_cancels(void)
 {
   int sfd;
-  m2k_t *ctx = make_pty_ctx(&sfd);
+  m2k_t *ctx = test_pty_ctx(&sfd);
 
   const char *cmd = "atd\"192.0.2.1 1\"\r";
   assert(write(sfd, cmd, strlen(cmd)) == (ssize_t) strlen(cmd));
@@ -159,7 +125,7 @@ test_dial_keypress_still_cancels(void)
   assert(!m2k_is_online(ctx));
 
   char out[256];
-  drain_slave(sfd, out, sizeof out);
+  test_drain_slave(sfd, out, sizeof out);
   assert(strstr(out, "NO CARRIER") != NULL);
 
   close(sfd);
@@ -178,7 +144,7 @@ test_pending_to_line_visible_in_pty_mode(void)
 {
   int port, sfd;
   int lfd = bind_quiet_listener(&port);
-  m2k_t *ctx = make_pty_ctx(&sfd);
+  m2k_t *ctx = test_pty_ctx(&sfd);
 
   dial_via_slave(sfd, port, "", ctx);
   PUMP_UNTIL(ctx, m2k_is_online(ctx));

@@ -68,7 +68,8 @@ struct m2k_s
                                    the TTY write buffer drains. */
     bool intr_armed;          /* First Ctrl-C in CMD mode arms; a second
                                    with no intervening keystroke sets
-                                   quit_req. Cleared by any other byte. */
+                                   quit_req (not in app-I/O mode).
+                                   Cleared by any other byte. */
     bool app_io;              /* m2k_setup_app_io() flag — host supplies/
                                    drains TTY bytes via m2k_{write_from,
                                    read_to}_app() instead of read()/write()

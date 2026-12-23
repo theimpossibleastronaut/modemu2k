@@ -492,6 +492,37 @@ test_plus_escape_guard_time(void)
   m2k_free(ctx);
 }
 
+/* socket() and accept() return 0 in a host started with stdin closed.
+   Such a call is live and must relay like any other. */
+static void
+test_call_on_fd_0_relays(void)
+{
+  m2k_t *ctx = new_answer_ctx();
+  int client = test_connect_client(answer_port(ctx));
+  int saved = dup(0);
+  close(0);
+  push_line(ctx, "ATA");
+  for (int i = 0; i < 50 && !m2k_is_online(ctx); i++)
+    step_once(ctx);
+  assert(m2k_is_online(ctx));
+  assert(ctx->sock.conn.fd == 0);
+
+  out_reset();
+  assert(send(client, "hello", 5, 0) == 5);
+  for (int i = 0; i < 20 && !strstr(outbuf, "hello"); i++)
+    step_once(ctx);
+  assert(strstr(outbuf, "hello"));
+
+  close(client);
+  m2k_free(ctx);
+  close(0);
+  if (saved >= 0)
+  {
+    dup2(saved, 0);
+    close(saved);
+  }
+}
+
 /* &D2 semantics: dropping DTR with a live connection hangs up; raising
    it again leaves the line answerable. */
 static void
@@ -505,6 +536,14 @@ test_dtr_drop_hangs_up(void)
   assert(m2k_is_online(ctx));
 
   m2k_set_dtr(ctx, 0);
+  /* Before the next step the closed socket must not be offered (its fd
+     is 0, the host's stdin), and a blocking host must not wait. */
+  struct pollfd fds[M2K_MAX_POLLFDS];
+  size_t nfds = M2K_MAX_POLLFDS;
+  int timeout_ms = -1;
+  assert(m2k_get_pollfds(ctx, fds, &nfds, &timeout_ms) == M2K_OK);
+  assert(nfds == 0);
+  assert(timeout_ms == 0);
   for (int i = 0; i < 20 && (m2k_has_carrier(ctx) || m2k_is_online(ctx)); i++)
     step_once(ctx);
   assert(!m2k_has_carrier(ctx));
@@ -622,6 +661,7 @@ main(void)
   test_aborted_caller_does_not_hang();
   test_iac_parser_multi_ctx_isolation();
   test_plus_escape_guard_time();
+  test_call_on_fd_0_relays();
   test_dtr_drop_hangs_up();
   return 0;
 }

@@ -8,6 +8,8 @@
   * Bytes queued for the peer now survive a +++ escape: command mode
     keeps sending them while the call is up, and ATO resumes with
     them intact
+  * AT%Q and a double Ctrl-C no longer end the session in app-I/O mode
+  * m2k_get_pollfds() no longer returns fd 0 (stdin) after a hangup
 
 2026-07-18
 - modemu2k (v0.2.4)

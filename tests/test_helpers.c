@@ -1,8 +1,11 @@
 #include "test.h"
 #include "test_helpers.h"
 #include <errno.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <poll.h>
+#include <termios.h>
+#include <time.h>
 
 #define MAX_TEST_CHILDREN 4
 static pid_t child_pids[MAX_TEST_CHILDREN];
@@ -247,4 +250,36 @@ test_local_port(int fd)
   if (ss.ss_family == AF_INET6)
     return ntohs(((struct sockaddr_in6 *) &ss)->sin6_port);
   return ntohs(((struct sockaddr_in *) &ss)->sin_port);
+}
+
+m2k_t *
+test_pty_ctx(int *slave_fd_out)
+{
+  m2k_t *ctx = m2k_new();
+  assert(ctx);
+  const char *slave = NULL;
+  assert(m2k_setup_pty(ctx, &slave) == M2K_OK);
+  int sfd = open(slave, O_RDWR | O_NOCTTY | O_NONBLOCK);
+  assert(sfd >= 0);
+  struct termios t;
+  assert(tcgetattr(sfd, &t) == 0);
+  cfmakeraw(&t);
+  assert(tcsetattr(sfd, TCSANOW, &t) == 0);
+  *slave_fd_out = sfd;
+  return ctx;
+}
+
+void
+test_drain_slave(int sfd, char *buf, size_t cap)
+{
+  size_t len = 0;
+  struct timespec ts = {0, 20 * 1000 * 1000};
+  for (int i = 0; i < 10 && len < cap - 1; i++)
+  {
+    ssize_t n = read(sfd, buf + len, cap - 1 - len);
+    if (n > 0)
+      len += (size_t) n;
+    nanosleep(&ts, NULL);
+  }
+  buf[len] = '\0';
 }

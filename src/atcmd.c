@@ -380,12 +380,14 @@ atcmdPL(m2k_t *ctx, const char *s)
 }
 
 /* %Q */
-/* quit modemu */
+/* quit modemu; in app-I/O mode only the call ends, because DONE would leave
+   the host with a dead modem */
 void
 atcmdPQ(m2k_t *ctx, st_sock *sock)
 {
   sockShutdown(sock);
-  ctx->step.quit_req = true; /* cmdIter transitions to DONE once ttyBufW drains. */
+  if (!ctx->step.app_io)
+    ctx->step.quit_req = true; /* cmdIter transitions to DONE once ttyBufW drains. */
 }
 
 /* %Rn */

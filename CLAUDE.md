@@ -115,7 +115,7 @@ The escape-from-online path is reachable programmatically via `m2k_escape(ctx)` 
 Helpers for hosts driving mode/DCD-aware UI:
 
 - `m2k_is_online(ctx)` / `m2k_has_carrier(ctx)` — state and connection predicates (carrier survives a `+++` escape; mode does not).
-- `m2k_run_done(ctx)` — true when the state machine has reached `M2K_STATE_DONE` (PTY closed; host can dispose the ctx).
+- `m2k_run_done(ctx)` — true when the state machine has reached `M2K_STATE_DONE` (PTY closed, `AT%Q`, or a double Ctrl-C; host can dispose the ctx). Never true in app-I/O mode, where the host decides when to stop.
 - `m2k_get_listen_fd(ctx)` — returns the bound TTY-side listener fd after `m2k_setup_listen`, so a host event loop can poll for the incoming connection before calling `m2k_listen_accept`.
 - `m2k_get_answer_fd(ctx)` — returns the bound line-side listener fd after `m2k_setup_answer` (the RING/ATA/S0 answer path from issue #67), so a host can poll for an incoming "call" itself. Not to be confused with the TTY-side `-l` listener above.
 - `m2k_set_dtr` / `m2k_get_dtr` / `m2k_set_rts` / `m2k_get_rts` — DTE control lines. DTR 1→0 while a connection is live hangs up (&D2-equivalent); RTS is informational state only.

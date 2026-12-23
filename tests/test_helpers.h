@@ -45,3 +45,11 @@ void test_step_nowait(m2k_t *ctx);
 
 /* Kernel-assigned local port of a bound socket fd (v4 or v6). */
 int test_local_port(int fd);
+
+/* A context whose DTE is a raw PTY. *slave_fd_out gets the non-blocking
+   slave end, which the caller types into, reads from and closes. */
+m2k_t *test_pty_ctx(int *slave_fd_out);
+
+/* Read what the DTE was sent, for up to 200 ms. One read() is not enough:
+   the echo and the reply can arrive separately. */
+void test_drain_slave(int sfd, char *buf, size_t cap);

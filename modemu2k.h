@@ -406,6 +406,10 @@ M2K_API m2k_err_t   m2k_setup_listen(m2k_t *ctx, const char *port);
  * side still uses real fds and integrates with the host's event loop
  * via m2k_get_pollfds() as usual.
  *
+ * The DTE cannot end the session in this mode: `AT%Q` hangs up and
+ * answers OK, and a double Ctrl-C only clears the command line. Before
+ * 0.2.5 both made m2k_run_done() true.
+ *
  * @param ctx Modem context.
  * @return M2K_OK.
  */
@@ -698,8 +702,9 @@ M2K_API m2k_err_t   m2k_run(m2k_t *ctx);
  *                   Out: number of entries actually populated. May be zero
  *                        while the session is still alive (app-IO command
  *                        mode with no listener: the host's own fds drive
- *                        progress) — use m2k_run_done() to decide when to
- *                        exit the loop.
+ *                        progress; or the step after m2k_hangup(), where
+ *                        the timeout is 0). Do not treat zero as the end
+ *                        of the session; see m2k_run_done().
  * @param timeout_ms Out: maximum wait in milliseconds before m2k_step() needs
  *                   to be called again. -1 means no deadline.
  * @return M2K_OK on success, M2K_ERR_BUG if @p *nfds_inout is too small.
@@ -728,7 +733,8 @@ M2K_API m2k_err_t   m2k_step(m2k_t *ctx, struct pollfd *fds, size_t nfds);
  * @brief Test whether the session has ended.
  * @param ctx Modem context.
  * @return Nonzero when the state machine has reached a terminal state
- *         (PTY closed, etc.) and the caller's loop should stop.
+ *         (PTY closed, etc.) and the caller's loop should stop. Always
+ *         zero in app-I/O mode, where the host decides when to stop.
  */
 M2K_API int         m2k_run_done(const m2k_t *ctx);
 

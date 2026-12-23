@@ -19,6 +19,7 @@ test_cases = [
     'telopt',
     'timeval',
     'ttybuf',
+    'tty_session',
 ]
 
 helper_cases = [
@@ -34,6 +35,7 @@ helper_cases = [
     'listen',
     'listen_ipv6',
     'localhost',
+    'tty_session',
 ]
 
 foreach case : test_cases

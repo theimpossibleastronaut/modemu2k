@@ -412,7 +412,7 @@ cmdReadLoop(m2k_t *ctx, struct m2k_cmdbuf *cmdBuf)
   {
     if (c == 0x03) /* Ctrl-C (ETX) */
     {
-      if (ctx->step.intr_armed)
+      if (ctx->step.intr_armed && !ctx->step.app_io)
       {
         ctx->step.quit_req = true;
         ctx->step.intr_armed = false;
@@ -847,8 +847,6 @@ cmdIterBody(m2k_t *ctx, struct pollfd *fds, size_t nfds)
       Cmdstat s = cmdDispatchIfReady(ctx, cmdBuf, sock);
       if (s != CMDST_OK)
         return s;
-      if (ctx->step.quit_req && !ttyBufWHasData(ctx))
-        return CMDST_PTY_CLOSED;
       if (!ttyBufRHasData(ctx))
         return CMDST_OK;
       cmdReadLoop(ctx, cmdBuf);
@@ -1034,10 +1032,15 @@ onlinePollfds(m2k_t *ctx, struct pollfd *fds, size_t *nfds_inout, int *timeout_m
   short sock_ev = 0;
   if (ttyBufWReady(ctx)) sock_ev |= POLLIN;
   if (sockBufWHasData(ctx)) sock_ev |= POLLOUT;
-  fds[n].fd = sock->fd;
-  fds[n].events = sock_ev;
-  fds[n].revents = 0;
-  n++;
+  /* m2k_hangup() closes the socket (fd 0) but leaves the move to CMD to
+     the next step; offering fd 0 here would be the host's stdin. */
+  if (sock->alive)
+  {
+    fds[n].fd = sock->fd;
+    fds[n].events = sock_ev;
+    fds[n].revents = 0;
+    n++;
+  }
 
   appendTtyPollfds(ctx, fds, &n,
                    (sockBufWReady(ctx) && !ttyBufRHasData(ctx)) ? POLLIN : 0,
@@ -1045,7 +1048,11 @@ onlinePollfds(m2k_t *ctx, struct pollfd *fds, size_t *nfds_inout, int *timeout_m
   *nfds_inout = n;
 
   /* Compute timeout for the +++ silence guard. */
-  if (ctx->escSeq.checkSilence)
+  if (!sock->alive)
+  {
+    *timeout_ms = 0;
+  }
+  else if (ctx->escSeq.checkSilence)
   {
     *timeout_ms = timevalRemainingMs(&ctx->escSeq.expireT);
   }
@@ -1062,6 +1069,9 @@ onlineIter(m2k_t *ctx, struct pollfd *fds, size_t nfds)
 {
   st_sock *sock = &ctx->sock.conn;
   struct pollfd *p;
+  /* Looked up before the flush below: a failed send() clears alive, but
+     what the peer already sent is still worth reading. */
+  struct pollfd *sp = sock->alive ? findPollfd(fds, nfds, sock->fd) : NULL;
 
   if (ctx->step.escape_req)
   {
@@ -1101,8 +1111,7 @@ onlineIter(m2k_t *ctx, struct pollfd *fds, size_t nfds)
     }
   }
 
-  p = findPollfd(fds, nfds, sock->fd);
-  if (p && (p->revents & READ_EV))
+  if (sp && (sp->revents & READ_EV))
   {
     sockBufRead(ctx, sock);
     sockReadLoop(ctx, sock);
