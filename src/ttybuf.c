@@ -22,7 +22,25 @@ ttyBufRHasData(m2k_t *ctx)
 int
 getTty1(m2k_t *ctx)
 {
-  return ((ctx->tty.bufR.ptr >= ctx->tty.bufR.end) ? -1 : *ctx->tty.bufR.ptr++);
+  struct st_ttyBufR *b = &ctx->tty.bufR;
+
+  if (b->ptr >= b->end)
+    return -1;
+  b->prevT = b->newT;
+  b->newT = b->at[b->ptr - b->buf];
+  return *b->ptr++;
+}
+
+/* Record "now" as the arrival time of the bytes from index `from` to end. */
+void
+ttyBufRStamp(m2k_t *ctx, size_t from)
+{
+  struct st_ttyBufR *b = &ctx->tty.bufR;
+  struct timeval now;
+
+  gettimeofday(&now, NULL);
+  for (size_t i = from; i < (size_t) (b->end - b->buf); i++)
+    b->at[i] = now;
 }
 
 m2k_err_t
@@ -39,10 +57,9 @@ ttyBufRead(m2k_t *ctx, st_sock *sock)
       verbosePerror(ctx, VERB_MISC, "read()");
     return M2K_ERR_PTY;
   }
-  ctx->tty.bufR.prevT = ctx->tty.bufR.newT;
-  gettimeofday(&ctx->tty.bufR.newT, NULL);
   ctx->tty.bufR.ptr = ctx->tty.bufR.buf;
   ctx->tty.bufR.end = ctx->tty.bufR.buf + l;
+  ttyBufRStamp(ctx, 0);
   verboseOut(ctx, VERB_BYTES, "tty: read %d bytes\r\n", l);
   return M2K_OK;
 }

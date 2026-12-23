@@ -110,6 +110,7 @@ void
 escSeqReset(m2k_t *ctx)
 {
   ctx->escSeq.state = ESH_NORM;
+  ctx->escSeq.checkSilence = 0;
 }
 
 static int
@@ -126,16 +127,20 @@ static void
 escSeqHandle(m2k_t *ctx, int c)
 {
   struct m2k_escseq *es = &ctx->escSeq;
+  /* S12=0 turns the guard off, so timing must not rule anything out. */
+  const bool guard = ctx->atcmd.s[12] != 0;
   switch (es->state)
   {
   case ESH_P1:
-    if (c == CHAR_ESC(ctx) && !s12timePassed(ctx, &ctx->tty.bufR.newT, &es->plus1T))
+    if (c == CHAR_ESC(ctx) &&
+        !(guard && s12timePassed(ctx, &ctx->tty.bufR.newT, &es->plus1T)))
       es->state = ESH_P2;
     else
       es->state = ESH_NORM;
     break;
   case ESH_P2:
-    if (c == CHAR_ESC(ctx) && !s12timePassed(ctx, &ctx->tty.bufR.newT, &es->plus1T))
+    if (c == CHAR_ESC(ctx) &&
+        !(guard && s12timePassed(ctx, &ctx->tty.bufR.newT, &es->plus1T)))
     {
       es->checkSilence = 1;
       timevalSet10ms(&es->expireT, ctx->atcmd.s[12] * 2);
@@ -152,7 +157,8 @@ escSeqHandle(m2k_t *ctx, int c)
     /* fall through — same as ESH_NORM first-char logic */
     /* FALLTHROUGH */
   case ESH_NORM:
-    if (c == CHAR_ESC(ctx) && s12timePassed(ctx, &ctx->tty.bufR.newT, &ctx->tty.bufR.prevT))
+    if (c == CHAR_ESC(ctx) &&
+        (!guard || s12timePassed(ctx, &ctx->tty.bufR.newT, &ctx->tty.bufR.prevT)))
     {
       es->plus1T = ctx->tty.bufR.newT;
       es->state = ESH_P1;
@@ -178,6 +184,22 @@ escSeqHandle(m2k_t *ctx, int c)
   } while (0)
 
 
+/* Next DTE byte to relay, or -1 if there is none, the socket buffer is
+   full, or the byte came after a +++ and its trailing guard. That last
+   one is command input: onlineIter escapes and CMD reads it. */
+static int
+getTtyOnline(m2k_t *ctx)
+{
+  struct st_ttyBufR *b = &ctx->tty.bufR;
+
+  if (!sockBufWReady(ctx))
+    return -1;
+  if (ctx->escSeq.checkSilence && ctx->atcmd.s[12] != 0 && ttyBufRHasData(ctx) &&
+      timevalCmp(&b->at[b->ptr - b->buf], &ctx->escSeq.expireT) >= 0)
+    return -1;
+  return getTty1(ctx);
+}
+
 /* TTY input processing loop */
 static void
 ttyReadLoop(m2k_t *ctx)
@@ -186,7 +208,7 @@ ttyReadLoop(m2k_t *ctx)
 
   if (ctx->atcmd.pr)
   {
-    while (sockBufWReady(ctx) && (c = getTty1(ctx)) >= 0)
+    while ((c = getTtyOnline(ctx)) >= 0)
     {
       putSock1(ctx, c);
       escSeqHandle(ctx, c);
@@ -194,7 +216,7 @@ ttyReadLoop(m2k_t *ctx)
   }
   else if (ctx->telOpt.sgasend)
   {
-    while (sockBufWReady(ctx) && (c = getTty1(ctx)) >= 0)
+    while ((c = getTtyOnline(ctx)) >= 0)
     {
       if (c == IAC)
         putSock1(ctx, IAC);
@@ -208,7 +230,7 @@ ttyReadLoop(m2k_t *ctx)
        emit two socket bytes per input byte (CR becomes CRLF), so a
        full DTE buffer overshoots the headroom putSock1() keeps past
        the soft limit, and the excess is dropped rather than sent. */
-    while (sockBufWReady(ctx) && (c = getTty1(ctx)) >= 0)
+    while ((c = getTtyOnline(ctx)) >= 0)
     {
       putTty1(ctx, c);
       if (c == CHAR_CR(ctx))
@@ -471,12 +493,15 @@ m2k_write_from_app(m2k_t *ctx, const void *buf, size_t len, size_t *consumed)
   size_t take = len < room ? len : room;
 
   if (residue && ctx->tty.bufR.ptr != ctx->tty.bufR.buf)
+  {
+    memmove(ctx->tty.bufR.at, ctx->tty.bufR.at + (ctx->tty.bufR.ptr - ctx->tty.bufR.buf),
+            residue * sizeof ctx->tty.bufR.at[0]);
     memmove(ctx->tty.bufR.buf, ctx->tty.bufR.ptr, residue);
+  }
   memcpy(ctx->tty.bufR.buf + residue, buf, take);
   ctx->tty.bufR.ptr = ctx->tty.bufR.buf;
   ctx->tty.bufR.end = ctx->tty.bufR.buf + residue + take;
-  ctx->tty.bufR.prevT = ctx->tty.bufR.newT;
-  gettimeofday(&ctx->tty.bufR.newT, NULL);
+  ttyBufRStamp(ctx, residue);
   *consumed = take;
   return M2K_OK;
 }
@@ -583,12 +608,15 @@ sockBufWDropIfDead(m2k_t *ctx)
     sockBufWReset(ctx);
 }
 
+/* @param keep_input leave unread DTE input for CMD to parse, rather than
+   discarding it. */
 static void
-stepEnterCmd(m2k_t *ctx)
+stepEnterCmd(m2k_t *ctx, bool keep_input)
 {
   verboseOut(ctx, VERB_MISC, "state: %s -> CMD\r\n", stepStateName(ctx->step.state));
   cmdBufReset(&ctx->step.cmdbuf);
-  ttyBufRReset(ctx);
+  if (!keep_input)
+    ttyBufRReset(ctx);
   sockBufWDropIfDead(ctx);
   ctx->step.state = M2K_STATE_CMD;
 }
@@ -662,13 +690,13 @@ m2k_hangup(m2k_t *ctx)
   {
     m2k_sockDialAbort(ctx, &ctx->sock.conn);
     putTtyCmdstat(ctx, CMDST_NOCARRIER);
-    stepEnterCmd(ctx);
+    stepEnterCmd(ctx, false);
     return M2K_OK;
   }
   if (ctx->step.state == M2K_STATE_ANSWER)
   {
     putTtyCmdstat(ctx, CMDST_NOCARRIER);
-    stepEnterCmd(ctx);
+    stepEnterCmd(ctx, false);
     return M2K_OK;
   }
   sockShutdown(&ctx->sock.conn);
@@ -1077,14 +1105,21 @@ onlineIter(m2k_t *ctx, struct pollfd *fds, size_t nfds)
   {
     ctx->step.escape_req = false;
     ctx->escSeq.checkSilence = 0;
+    /* Unlike after a +++, what is still unread was meant for the peer. */
+    ttyBufRReset(ctx);
     return 1;
   }
 
   if (ctx->escSeq.checkSilence)
   {
+    struct st_ttyBufR *b = &ctx->tty.bufR;
     struct timeval now;
     gettimeofday(&now, NULL);
-    if (timevalCmp(&now, &ctx->escSeq.expireT) >= 0)
+    /* Unread data that arrived inside the guard cancels the escape. */
+    if (ttyBufRHasData(ctx) &&
+        timevalCmp(&b->at[b->ptr - b->buf], &ctx->escSeq.expireT) < 0)
+      escSeqReset(ctx);
+    else if (timevalCmp(&now, &ctx->escSeq.expireT) >= 0)
     {
       ctx->escSeq.checkSilence = 0;
       return 1;
@@ -1276,7 +1311,7 @@ m2k_step(m2k_t *ctx, struct pollfd *fds, size_t nfds)
     else if (r == -1)
     {
       putTtyCmdstat(ctx, CMDST_NOCARRIER);
-      stepEnterCmd(ctx);
+      stepEnterCmd(ctx, false);
     }
     return M2K_OK;
   }
@@ -1290,7 +1325,7 @@ m2k_step(m2k_t *ctx, struct pollfd *fds, size_t nfds)
     else if (r == -1)
     {
       putTtyCmdstat(ctx, CMDST_NOCARRIER);
-      stepEnterCmd(ctx);
+      stepEnterCmd(ctx, false);
     }
     return M2K_OK;
   }
@@ -1301,14 +1336,14 @@ m2k_step(m2k_t *ctx, struct pollfd *fds, size_t nfds)
     {
       /* +++ escape: stay connected, drop back to cmd mode with OK. */
       putTtyCmdstat(ctx, CMDST_OK);
-      stepEnterCmd(ctx);
+      stepEnterCmd(ctx, true);
     }
     else if (r == -1)
     {
       /* Connection or PTY ended. Tear down the socket and report. */
       sockShutdown(&ctx->sock.conn);
       putTtyCmdstat(ctx, CMDST_NOCARRIER);
-      stepEnterCmd(ctx);
+      stepEnterCmd(ctx, false);
     }
     return M2K_OK;
   }

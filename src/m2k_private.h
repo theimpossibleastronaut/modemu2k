@@ -335,14 +335,16 @@ int timevalRemainingMs(const struct timeval *deadline);
 struct st_ttyBufR
 {
   unsigned char buf[TTYBUFR_SIZE];
+  struct timeval at[TTYBUFR_SIZE]; /* arrival time of each byte in buf */
   unsigned char *ptr;
   unsigned char *end;
-  struct timeval newT;
-  struct timeval prevT;
+  struct timeval newT;  /* arrival of the byte getTty1() last returned */
+  struct timeval prevT; /* and of the one before it */
 };
 
 void ttyBufRReset(m2k_t *ctx);
 bool ttyBufRHasData(m2k_t *ctx);
+void ttyBufRStamp(m2k_t *ctx, size_t from);
 
 int getTty1(m2k_t *ctx);
 

@@ -8,6 +8,9 @@
   * Bytes queued for the peer now survive a +++ escape: command mode
     keeps sending them while the call is up, and ATO resumes with
     them intact
+  * Fix +++ guard timing when input arrives in batches, a command sent
+    right after the guard being lost, and a pending +++ carrying over
+    into the next call
   * AT%Q and a double Ctrl-C no longer end the session in app-I/O mode
   * m2k_get_pollfds() no longer returns fd 0 (stdin) after a hangup
   * The static library can be linked into a program that has its own flex

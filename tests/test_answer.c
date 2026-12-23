@@ -447,6 +447,17 @@ test_aborted_caller_does_not_hang(void)
   m2k_free(ctx);
 }
 
+static void
+write_bytewise(m2k_t *ctx, const char *s)
+{
+  for (; *s; s++)
+  {
+    size_t consumed = 0;
+    assert(m2k_write_from_app(ctx, s, 1, &consumed) == M2K_OK);
+    assert(consumed == 1);
+  }
+}
+
 /* Real guard-time +++ escape through escSeqHandle — m2k_escape() used
    elsewhere bypasses the detector entirely, so this is its only
    coverage. S12=5 → 100 ms guard windows keep the test fast. */
@@ -487,6 +498,152 @@ test_plus_escape_guard_time(void)
     step_once(ctx);
   assert(m2k_is_online(ctx));
   assert(strstr(outbuf, "CONNECT") != NULL);
+
+  /* A UART host writes one byte at a time, and several can queue before
+     the next step. Data right before the +++ still blocks the escape... */
+  usleep(150 * 1000);
+  write_bytewise(ctx, "x+++");
+  step_once(ctx);
+  usleep(150 * 1000);
+  for (int i = 0; i < 5; i++)
+    step_once(ctx);
+  assert(m2k_is_online(ctx));
+
+  /* ...and silence before it still allows one. */
+  write_bytewise(ctx, "+++");
+  for (int i = 0; i < 30 && m2k_is_online(ctx); i++)
+    step_once(ctx);
+  assert(!m2k_is_online(ctx));
+  assert(m2k_has_carrier(ctx));
+
+  close(client);
+  m2k_free(ctx);
+}
+
+/* Bytes can wait unread for a while, so the guard has to be measured from
+   when each one arrived, not from when its batch did. */
+static void
+test_plus_escape_times_each_byte(void)
+{
+  m2k_t *ctx = new_answer_ctx();
+  assert(m2k_atcmd(ctx, "ATS12=10") == M2K_OK); /* 200 ms */
+  int client = test_connect_client(answer_port(ctx));
+  push_line(ctx, "ATA");
+  for (int i = 0; i < 50 && !m2k_is_online(ctx); i++)
+    step_once(ctx);
+  assert(m2k_is_online(ctx));
+
+  /* Trailing guard runs from the last '+', not the first. */
+  usleep(250 * 1000);
+  write_bytewise(ctx, "+");
+  usleep(150 * 1000);
+  write_bytewise(ctx, "++");
+  test_step_nowait(ctx);
+  usleep(80 * 1000);
+  test_step_nowait(ctx);
+  assert(m2k_is_online(ctx));
+  write_bytewise(ctx, "x"); /* cancels it */
+  test_step_nowait(ctx);
+
+  /* So does data that arrived inside the guard but was not read until
+     after it. */
+  usleep(250 * 1000);
+  write_bytewise(ctx, "+++");
+  test_step_nowait(ctx);
+  usleep(100 * 1000);
+  write_bytewise(ctx, "x");
+  usleep(150 * 1000);
+  test_step_nowait(ctx);
+  assert(m2k_is_online(ctx));
+
+  /* Silence counts even when older data is still unread. */
+  write_bytewise(ctx, "abc");
+  usleep(250 * 1000);
+  write_bytewise(ctx, "+++");
+  for (int i = 0; i < 30 && m2k_is_online(ctx); i++)
+    step_once(ctx);
+  assert(!m2k_is_online(ctx));
+
+  /* S12=0 means no guard, so +++ may follow data directly. */
+  assert(m2k_atcmd(ctx, "ATS12=0") == M2K_OK);
+  push_line(ctx, "ATO");
+  for (int i = 0; i < 20 && !m2k_is_online(ctx); i++)
+    step_once(ctx);
+  assert(m2k_is_online(ctx));
+  size_t consumed = 0;
+  assert(m2k_write_from_app(ctx, "bye+++", 6, &consumed) == M2K_OK);
+  for (int i = 0; i < 10 && m2k_is_online(ctx); i++)
+    step_once(ctx);
+  assert(!m2k_is_online(ctx));
+
+  close(client);
+  m2k_free(ctx);
+}
+
+/* A command sent after the trailing guard has to run even when the host
+   was slow to step: either not since before the +++, or not since the
+   +++ was read. */
+static void
+test_plus_escape_then_late_command(void)
+{
+  for (int step_after_plus = 0; step_after_plus <= 1; step_after_plus++)
+  {
+    m2k_t *ctx = new_answer_ctx();
+    assert(m2k_atcmd(ctx, "ATS12=5") == M2K_OK); /* 100 ms */
+    int client = test_connect_client(answer_port(ctx));
+    push_line(ctx, "ATA");
+    for (int i = 0; i < 50 && !m2k_is_online(ctx); i++)
+      step_once(ctx);
+    assert(m2k_is_online(ctx));
+
+    usleep(150 * 1000);
+    write_bytewise(ctx, "+++");
+    if (step_after_plus)
+      test_step_nowait(ctx);
+    usleep(150 * 1000);
+    push_line(ctx, "ATH");
+    for (int i = 0; i < 10; i++)
+      test_step_nowait(ctx);
+    if (m2k_has_carrier(ctx))
+      fprintf(stderr, "ATH lost, step_after_plus=%d\n", step_after_plus);
+    assert(!m2k_has_carrier(ctx));
+
+    close(client);
+    m2k_free(ctx);
+  }
+}
+
+/* The peer can hang up while the trailing guard is still running. That
+   must not carry over and drop the next call to CMD. */
+static void
+test_plus_escape_pending_at_hangup(void)
+{
+  m2k_t *ctx = new_answer_ctx();
+  assert(m2k_atcmd(ctx, "ATS12=10") == M2K_OK); /* 200 ms */
+  int client = test_connect_client(answer_port(ctx));
+  push_line(ctx, "ATA");
+  for (int i = 0; i < 50 && !m2k_is_online(ctx); i++)
+    step_once(ctx);
+  assert(m2k_is_online(ctx));
+
+  usleep(250 * 1000);
+  write_bytewise(ctx, "+++");
+  test_step_nowait(ctx);
+  assert(ctx->escSeq.checkSilence);
+  close(client);
+  for (int i = 0; i < 50 && m2k_has_carrier(ctx); i++)
+    test_step_nowait(ctx);
+  assert(!m2k_has_carrier(ctx));
+  usleep(250 * 1000);
+
+  client = test_connect_client(answer_port(ctx));
+  push_line(ctx, "ATA");
+  for (int i = 0; i < 50 && !m2k_is_online(ctx); i++)
+    step_once(ctx);
+  assert(m2k_is_online(ctx));
+  for (int i = 0; i < 5; i++)
+    test_step_nowait(ctx);
+  assert(m2k_is_online(ctx));
 
   close(client);
   m2k_free(ctx);
@@ -661,6 +818,9 @@ main(void)
   test_aborted_caller_does_not_hang();
   test_iac_parser_multi_ctx_isolation();
   test_plus_escape_guard_time();
+  test_plus_escape_times_each_byte();
+  test_plus_escape_then_late_command();
+  test_plus_escape_pending_at_hangup();
   test_call_on_fd_0_relays();
   test_dtr_drop_hangs_up();
   return 0;
