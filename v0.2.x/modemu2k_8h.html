@@ -750,7 +750,7 @@ Typical usage</h2>
   <table class="params">
     <tr><td class="paramname">ctx</td><td>Modem context. </td></tr>
     <tr><td class="paramname">fds</td><td>Caller-provided array of at least <a class="el" href="#a83a9fe0262eb8987dd3873a32ca340db" title="M2K_MAX_POLLFDS">M2K_MAX_POLLFDS</a> entries. </td></tr>
-    <tr><td class="paramname">nfds_inout</td><td>In: capacity of <code class="param">fds</code> (must be &gt;= <a class="el" href="#a83a9fe0262eb8987dd3873a32ca340db" title="M2K_MAX_POLLFDS">M2K_MAX_POLLFDS</a>). Out: number of entries actually populated. May be zero while the session is still alive (app-IO command mode with no listener: the host's own fds drive progress) — use <a class="el" href="#a73e7663351359d6537023e1c94d043c3" title="Test whether the session has ended.">m2k_run_done()</a> to decide when to exit the loop. </td></tr>
+    <tr><td class="paramname">nfds_inout</td><td>In: capacity of <code class="param">fds</code> (must be &gt;= <a class="el" href="#a83a9fe0262eb8987dd3873a32ca340db" title="M2K_MAX_POLLFDS">M2K_MAX_POLLFDS</a>). Out: number of entries actually populated. May be zero while the session is still alive (app-IO command mode with no listener: the host's own fds drive progress; or the step after <a class="el" href="#a9dc773771965394574f89b3eef68c977" title="Hang up: abandon whatever connection activity is in progress.">m2k_hangup()</a>, where the timeout is 0). Do not treat zero as the end of the session; see <a class="el" href="#a73e7663351359d6537023e1c94d043c3" title="Test whether the session has ended.">m2k_run_done()</a>. </td></tr>
     <tr><td class="paramname">timeout_ms</td><td>Out: maximum wait in milliseconds before <a class="el" href="#aa65c8ca18be730d3ea347c59a969dd2a" title="Run one non-blocking iteration of the state machine.">m2k_step()</a> needs to be called again. -1 means no deadline. </td></tr>
   </table>
   </dd>
@@ -1115,7 +1115,7 @@ per poll timeout."</p>
 <div class="line">  <a class="code hl_function" href="#aa65c8ca18be730d3ea347c59a969dd2a">m2k_step</a>(ctx, fds, nfds);</div>
 <div class="line">}</div>
 <div class="ttc" id="amodemu2k_8h_html_a73e7663351359d6537023e1c94d043c3"><div class="ttname"><a href="#a73e7663351359d6537023e1c94d043c3">m2k_run_done</a></div><div class="ttdeci">M2K_API int m2k_run_done(const m2k_t *ctx)</div><div class="ttdoc">Test whether the session has ended.</div></div>
-<div class="ttc" id="amodemu2k_8h_html_a83a9fe0262eb8987dd3873a32ca340db"><div class="ttname"><a href="#a83a9fe0262eb8987dd3873a32ca340db">M2K_MAX_POLLFDS</a></div><div class="ttdeci">#define M2K_MAX_POLLFDS</div><div class="ttdef"><b>Definition</b> modemu2k.h:685</div></div>
+<div class="ttc" id="amodemu2k_8h_html_a83a9fe0262eb8987dd3873a32ca340db"><div class="ttname"><a href="#a83a9fe0262eb8987dd3873a32ca340db">M2K_MAX_POLLFDS</a></div><div class="ttdeci">#define M2K_MAX_POLLFDS</div><div class="ttdef"><b>Definition</b> modemu2k.h:689</div></div>
 <div class="ttc" id="amodemu2k_8h_html_aa65c8ca18be730d3ea347c59a969dd2a"><div class="ttname"><a href="#aa65c8ca18be730d3ea347c59a969dd2a">m2k_step</a></div><div class="ttdeci">M2K_API m2k_err_t m2k_step(m2k_t *ctx, struct pollfd *fds, size_t nfds)</div><div class="ttdoc">Run one non-blocking iteration of the state machine.</div></div>
 <div class="ttc" id="amodemu2k_8h_html_ac5b18ee79f93f53d862beae6a719a7f2"><div class="ttname"><a href="#ac5b18ee79f93f53d862beae6a719a7f2">m2k_get_pollfds</a></div><div class="ttdeci">M2K_API m2k_err_t m2k_get_pollfds(m2k_t *ctx, struct pollfd *fds, size_t *nfds_inout, int *timeout_ms)</div><div class="ttdoc">Describe the fds and timeout the caller&#39;s event loop should watch.</div></div>
 </div><!-- fragment --><dl class="params"><dt>Parameters</dt><dd>
@@ -1152,7 +1152,7 @@ per poll timeout."</p>
   </table>
   </dd>
 </dl>
-<dl class="section return"><dt>Returns</dt><dd>Nonzero when the state machine has reached a terminal state (PTY closed, etc.) and the caller's loop should stop. </dd></dl>
+<dl class="section return"><dt>Returns</dt><dd>Nonzero when the state machine has reached a terminal state (PTY closed, etc.) and the caller's loop should stop. Always zero in app-I/O mode, where the host decides when to stop. </dd></dl>
 
 </div>
 </div>
@@ -1441,6 +1441,7 @@ per poll timeout."</p>
 
 <p>Embed mode: no real TTY fd; the host application supplies the bytes a TTY would normally produce, via <a class="el" href="#ab0800ff35135cf932b508c41bb42bed7" title="Push bytes into the modem as if they had been read from the TTY.">m2k_write_from_app()</a>, and consumes the bytes modemu2k would normally send to the TTY, via <a class="el" href="#ac0c99a7b4195f817956429d35ababf80" title="Drain bytes from the modem that would normally have been written to the TTY.">m2k_read_to_app()</a>. </p>
 <p>Intended for embedding modemu2k inside a host program that already owns the terminal/serial interface (e.g. a comm program linking libmodemu2k instead of forking the standalone binary). The socket side still uses real fds and integrates with the host's event loop via <a class="el" href="#ac5b18ee79f93f53d862beae6a719a7f2" title="Describe the fds and timeout the caller&#39;s event loop should watch.">m2k_get_pollfds()</a> as usual.</p>
+<p>The DTE cannot end the session in this mode: <span class="tt">ATQ</span> hangs up and answers OK, and a double Ctrl-C only clears the command line. Before 0.2.5 both made <a class="el" href="#a73e7663351359d6537023e1c94d043c3" title="Test whether the session has ended.">m2k_run_done()</a> true.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">ctx</td><td>Modem context. </td></tr>
