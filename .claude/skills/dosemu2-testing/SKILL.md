@@ -5,6 +5,16 @@ description: Build dosemu2 against a local libmodemu2k and run the vmodem tests 
 
 # Testing modemu2k against dosemu2
 
+> **Out of step with dosemu2 PR 2925 (noted December 2026).** Recheck this file
+> once that PR and modemu2k's `answer-port` branch are merged. On the PR branch:
+>
+> - The driver is `src/plugin/modemu/vmodem.c`, not `modemu2k.c`.
+> - `test_serial_vmodem_answer_data_exchange` does not exist; inbound calls were
+>   cut from the PR.
+> - dosemu2 uses an installed modemu2k 0.2.5 or newer, and otherwise builds its
+>   own submodule. Installing modemu2k as described below tests your working
+>   tree. To test the submodule, uninstall it first.
+
 dosemu2's `vmodem` serial driver (`src/plugin/modemu/modemu2k.c`) links
 libmodemu2k. Nothing in modemu2k's own suite exercises that pairing, so
 API changes get validated by building dosemu2 against the working tree
