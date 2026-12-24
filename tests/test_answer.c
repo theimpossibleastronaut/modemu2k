@@ -55,6 +55,16 @@ push_line(m2k_t *ctx, const char *line)
   assert(consumed == (size_t) n);
 }
 
+/* Answer the caller already waiting on the listener. */
+static void
+answer_call(m2k_t *ctx)
+{
+  push_line(ctx, "ATA");
+  for (int i = 0; i < 50 && !m2k_is_online(ctx); i++)
+    step_once(ctx);
+  assert(m2k_is_online(ctx));
+}
+
 static m2k_t *
 new_answer_ctx(void)
 {
@@ -120,10 +130,7 @@ test_ata_accepts_pending_caller(void)
   m2k_t *ctx = new_answer_ctx();
   int client = test_connect_client(answer_port(ctx));
 
-  push_line(ctx, "ATA");
-  for (int i = 0; i < 50 && !m2k_is_online(ctx); i++)
-    step_once(ctx);
-  assert(m2k_is_online(ctx));
+  answer_call(ctx);
   assert(m2k_has_carrier(ctx));
   assert(strstr(outbuf, "CONNECT") != NULL);
 
@@ -184,10 +191,7 @@ test_ata_s7_timeout_nocarrier(void)
   /* Back in CMD: a caller arriving now can still be answered. */
   int client = test_connect_client(answer_port(ctx));
   out_reset();
-  push_line(ctx, "ATA");
-  for (int i = 0; i < 50 && !m2k_is_online(ctx); i++)
-    step_once(ctx);
-  assert(m2k_is_online(ctx));
+  answer_call(ctx);
   close(client);
   m2k_free(ctx);
 }
@@ -197,10 +201,7 @@ test_second_call_after_hangup(void)
 {
   m2k_t *ctx = new_answer_ctx();
   int c1 = test_connect_client(answer_port(ctx));
-  push_line(ctx, "ATA");
-  for (int i = 0; i < 50 && !m2k_is_online(ctx); i++)
-    step_once(ctx);
-  assert(m2k_is_online(ctx));
+  answer_call(ctx);
 
   /* Peer disconnect -> NO CARRIER -> CMD. */
   close(c1);
@@ -213,10 +214,7 @@ test_second_call_after_hangup(void)
   /* Second caller, second ATA, no re-bind. */
   int c2 = test_connect_client(answer_port(ctx));
   out_reset();
-  push_line(ctx, "ATA");
-  for (int i = 0; i < 50 && !m2k_is_online(ctx); i++)
-    step_once(ctx);
-  assert(m2k_is_online(ctx));
+  answer_call(ctx);
   assert(strstr(outbuf, "CONNECT") != NULL);
   close(c2);
   m2k_free(ctx);
@@ -235,10 +233,7 @@ test_ring_emitted_for_pending_caller(void)
   assert(ctx->atcmd.s[1] == 1); /* one ring so far (cadence is 6 s) */
 
   /* Explicit ATA answers the ringing call. */
-  push_line(ctx, "ATA");
-  for (int i = 0; i < 50 && !m2k_is_online(ctx); i++)
-    step_once(ctx);
-  assert(m2k_is_online(ctx));
+  answer_call(ctx);
   assert(ctx->atcmd.s[1] == 0); /* counter rests once answered */
 
   close(client);
@@ -258,10 +253,7 @@ test_ring_count_tracks_pending_call(void)
     step_once(ctx);
   assert(m2k_get_ring_count(ctx) == 1);
 
-  push_line(ctx, "ATA");
-  for (int i = 0; i < 50 && !m2k_is_online(ctx); i++)
-    step_once(ctx);
-  assert(m2k_is_online(ctx));
+  answer_call(ctx);
   assert(m2k_get_ring_count(ctx) == 0);
 
   close(client);
@@ -389,10 +381,7 @@ test_ath_keeps_listener(void)
 {
   m2k_t *ctx = new_answer_ctx();
   int client = test_connect_client(answer_port(ctx));
-  push_line(ctx, "ATA");
-  for (int i = 0; i < 50 && !m2k_is_online(ctx); i++)
-    step_once(ctx);
-  assert(m2k_is_online(ctx));
+  answer_call(ctx);
 
   /* +++ escape back to CMD, then ATH hangs up the call only. */
   assert(m2k_escape(ctx) == M2K_OK);
@@ -439,10 +428,7 @@ test_aborted_caller_does_not_hang(void)
   /* Listener still healthy for a well-behaved caller. */
   int c2 = test_connect_client(answer_port(ctx));
   out_reset();
-  push_line(ctx, "ATA");
-  for (int i = 0; i < 50 && !m2k_is_online(ctx); i++)
-    step_once(ctx);
-  assert(m2k_is_online(ctx));
+  answer_call(ctx);
   close(c2);
   m2k_free(ctx);
 }
@@ -467,10 +453,7 @@ test_plus_escape_guard_time(void)
   m2k_t *ctx = new_answer_ctx();
   assert(m2k_atcmd(ctx, "ATS12=5") == M2K_OK);
   int client = test_connect_client(answer_port(ctx));
-  push_line(ctx, "ATA");
-  for (int i = 0; i < 50 && !m2k_is_online(ctx); i++)
-    step_once(ctx);
-  assert(m2k_is_online(ctx));
+  answer_call(ctx);
 
   /* +++ with no preceding guard silence must NOT escape. */
   size_t consumed = 0;
@@ -528,10 +511,7 @@ test_plus_escape_times_each_byte(void)
   m2k_t *ctx = new_answer_ctx();
   assert(m2k_atcmd(ctx, "ATS12=10") == M2K_OK); /* 200 ms */
   int client = test_connect_client(answer_port(ctx));
-  push_line(ctx, "ATA");
-  for (int i = 0; i < 50 && !m2k_is_online(ctx); i++)
-    step_once(ctx);
-  assert(m2k_is_online(ctx));
+  answer_call(ctx);
 
   /* Trailing guard runs from the last '+', not the first. */
   usleep(250 * 1000);
@@ -591,10 +571,7 @@ test_plus_escape_then_late_command(void)
     m2k_t *ctx = new_answer_ctx();
     assert(m2k_atcmd(ctx, "ATS12=5") == M2K_OK); /* 100 ms */
     int client = test_connect_client(answer_port(ctx));
-    push_line(ctx, "ATA");
-    for (int i = 0; i < 50 && !m2k_is_online(ctx); i++)
-      step_once(ctx);
-    assert(m2k_is_online(ctx));
+    answer_call(ctx);
 
     usleep(150 * 1000);
     write_bytewise(ctx, "+++");
@@ -613,6 +590,35 @@ test_plus_escape_then_late_command(void)
   }
 }
 
+/* With S12=0, what follows +++ in the same write is data. It has to stay
+   data when a full socket buffer leaves it unread. */
+static void
+test_plus_escape_no_guard_full_buffer(void)
+{
+  m2k_t *ctx = new_answer_ctx();
+  assert(m2k_atcmd(ctx, "ATS12=0") == M2K_OK);
+  int client = test_connect_client(answer_port(ctx));
+  answer_call(ctx);
+
+  /* Room for two bytes, so the third '+' sets the stop flag. No pollfds
+     are passed, so nothing is flushed. */
+  size_t fill = SOCKBUFW_SIZE - 2;
+  memset(ctx->sock.bufW.buf, 'z', fill);
+  ctx->sock.bufW.top = ctx->sock.bufW.buf;
+  ctx->sock.bufW.ptr = ctx->sock.bufW.buf + fill;
+  size_t consumed = 0;
+  assert(m2k_write_from_app(ctx, "+++\rATH\r", 8, &consumed) == M2K_OK);
+  assert(m2k_step(ctx, NULL, 0) == M2K_OK);
+  assert(ctx->escSeq.checkSilence && ttyBufRHasData(ctx));
+
+  for (int i = 0; i < 10; i++)
+    test_step_nowait(ctx);
+  assert(m2k_is_online(ctx));
+
+  close(client);
+  m2k_free(ctx);
+}
+
 /* The peer can hang up while the trailing guard is still running. That
    must not carry over and drop the next call to CMD. */
 static void
@@ -621,10 +627,7 @@ test_plus_escape_pending_at_hangup(void)
   m2k_t *ctx = new_answer_ctx();
   assert(m2k_atcmd(ctx, "ATS12=10") == M2K_OK); /* 200 ms */
   int client = test_connect_client(answer_port(ctx));
-  push_line(ctx, "ATA");
-  for (int i = 0; i < 50 && !m2k_is_online(ctx); i++)
-    step_once(ctx);
-  assert(m2k_is_online(ctx));
+  answer_call(ctx);
 
   usleep(250 * 1000);
   write_bytewise(ctx, "+++");
@@ -632,15 +635,12 @@ test_plus_escape_pending_at_hangup(void)
   assert(ctx->escSeq.checkSilence);
   close(client);
   for (int i = 0; i < 50 && m2k_has_carrier(ctx); i++)
-    test_step_nowait(ctx);
+    step_once(ctx);
   assert(!m2k_has_carrier(ctx));
   usleep(250 * 1000);
 
   client = test_connect_client(answer_port(ctx));
-  push_line(ctx, "ATA");
-  for (int i = 0; i < 50 && !m2k_is_online(ctx); i++)
-    step_once(ctx);
-  assert(m2k_is_online(ctx));
+  answer_call(ctx);
   for (int i = 0; i < 5; i++)
     test_step_nowait(ctx);
   assert(m2k_is_online(ctx));
@@ -658,10 +658,7 @@ test_call_on_fd_0_relays(void)
   int client = test_connect_client(answer_port(ctx));
   int saved = dup(0);
   close(0);
-  push_line(ctx, "ATA");
-  for (int i = 0; i < 50 && !m2k_is_online(ctx); i++)
-    step_once(ctx);
-  assert(m2k_is_online(ctx));
+  answer_call(ctx);
   assert(ctx->sock.conn.fd == 0);
 
   out_reset();
@@ -687,10 +684,7 @@ test_dtr_drop_hangs_up(void)
 {
   m2k_t *ctx = new_answer_ctx();
   int client = test_connect_client(answer_port(ctx));
-  push_line(ctx, "ATA");
-  for (int i = 0; i < 50 && !m2k_is_online(ctx); i++)
-    step_once(ctx);
-  assert(m2k_is_online(ctx));
+  answer_call(ctx);
 
   m2k_set_dtr(ctx, 0);
   /* Before the next step the closed socket must not be offered (its fd
@@ -721,10 +715,7 @@ test_dtr_drop_hangs_up(void)
   m2k_set_dtr(ctx, 1);
   int c2 = test_connect_client(answer_port(ctx));
   out_reset();
-  push_line(ctx, "ATA");
-  for (int i = 0; i < 50 && !m2k_is_online(ctx); i++)
-    step_once(ctx);
-  assert(m2k_is_online(ctx));
+  answer_call(ctx);
   close(c2);
   m2k_free(ctx);
 }
@@ -820,6 +811,7 @@ main(void)
   test_plus_escape_guard_time();
   test_plus_escape_times_each_byte();
   test_plus_escape_then_late_command();
+  test_plus_escape_no_guard_full_buffer();
   test_plus_escape_pending_at_hangup();
   test_call_on_fd_0_relays();
   test_dtr_drop_hangs_up();

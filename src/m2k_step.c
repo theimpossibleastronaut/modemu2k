@@ -184,18 +184,48 @@ escSeqHandle(m2k_t *ctx, int c)
   } while (0)
 
 
-/* Next DTE byte to relay, or -1 if there is none, the socket buffer is
-   full, or the byte came after a +++ and its trailing guard. That last
-   one is command input: onlineIter escapes and CMD reads it. */
-static int
-getTtyOnline(m2k_t *ctx)
+/* True if the next unread DTE byte arrived before the trailing guard of a
+   +++ ran out, which makes it data that cancels the escape. An equal time
+   is the rest of the same write when S12=0. */
+static bool
+nextTtyInGuard(m2k_t *ctx)
 {
   struct st_ttyBufR *b = &ctx->tty.bufR;
 
+  return ttyBufRHasData(ctx) &&
+         timevalCmp(&b->at[b->ptr - b->buf], &ctx->escSeq.expireT) <= 0;
+}
+
+/* True once a +++ and its trailing guard are complete. Call it after
+   waiting for input and before reading any, so that what is typed after
+   the guard is left for command mode. */
+static bool
+escGuardOver(m2k_t *ctx)
+{
+  if (!ctx->escSeq.checkSilence)
+    return false;
+  if (nextTtyInGuard(ctx))
+  {
+    escSeqReset(ctx);
+    return false;
+  }
+  if (timevalRemainingMs(&ctx->escSeq.expireT) > 0)
+    return false;
+  ctx->escSeq.checkSilence = 0;
+  return true;
+}
+
+/* Next DTE byte to relay, or -1 if there is none, the socket buffer is
+   full, or the byte came after a +++ and its trailing guard. That last
+   one is command input: onlineIter escapes and CMD reads it. App-I/O mode
+   only: what is read off a TTY was already waiting before the guard ended. */
+static int
+getTtyOnline(m2k_t *ctx)
+{
   if (!sockBufWReady(ctx))
     return -1;
-  if (ctx->escSeq.checkSilence && ctx->atcmd.s[12] != 0 && ttyBufRHasData(ctx) &&
-      timevalCmp(&b->at[b->ptr - b->buf], &ctx->escSeq.expireT) >= 0)
+  if (ctx->step.app_io && ctx->escSeq.checkSilence && ctx->atcmd.s[12] != 0 &&
+      !nextTtyInGuard(ctx))
     return -1;
   return getTty1(ctx);
 }
@@ -299,15 +329,9 @@ onlineMode(m2k_t *ctx, st_sock *sock)
 
     if (ctx->escSeq.checkSilence)
     {
-      struct timeval tt;
-      gettimeofday(&tt, NULL);
-      if (timevalCmp(&tt, &ctx->escSeq.expireT) >= 0)
-      {
-        ctx->escSeq.checkSilence = 0;
-        return 1;
-      }
-      t = ctx->escSeq.expireT;
-      timevalSub(&t, &tt);
+      int ms = timevalRemainingMs(&ctx->escSeq.expireT);
+      t.tv_sec = ms / 1000;
+      t.tv_usec = (ms % 1000) * 1000;
       tp = &t;
     }
     else
@@ -321,6 +345,8 @@ onlineMode(m2k_t *ctx, st_sock *sock)
         m2k_log(ctx, M2K_LOG_ERROR, "select(): %s\n", strerror(errno));
       continue;
     }
+    if (escGuardOver(ctx))
+      return 1;
 
     if (FD_ISSET(sock->fd, &wfds))
     {
@@ -1110,21 +1136,8 @@ onlineIter(m2k_t *ctx, struct pollfd *fds, size_t nfds)
     return 1;
   }
 
-  if (ctx->escSeq.checkSilence)
-  {
-    struct st_ttyBufR *b = &ctx->tty.bufR;
-    struct timeval now;
-    gettimeofday(&now, NULL);
-    /* Unread data that arrived inside the guard cancels the escape. */
-    if (ttyBufRHasData(ctx) &&
-        timevalCmp(&b->at[b->ptr - b->buf], &ctx->escSeq.expireT) < 0)
-      escSeqReset(ctx);
-    else if (timevalCmp(&now, &ctx->escSeq.expireT) >= 0)
-    {
-      ctx->escSeq.checkSilence = 0;
-      return 1;
-    }
-  }
+  if (escGuardOver(ctx))
+    return 1;
 
   sockFlushIfWritable(ctx, fds, nfds);
   /* A flush that cleared the stop flag makes room for more DTE input. */

@@ -530,7 +530,7 @@ M2K_API size_t      m2k_pending_to_dte(const m2k_t *ctx);
  * discarding:
  * - losing the carrier, since a dead socket has nothing to carry the
  *   bytes on;
- * - a `+++` escape, for DTE input still in the read buffer because the
+ * - m2k_escape(), for DTE input still in the read buffer because the
  *   socket was backed up -- command mode reads that buffer as AT
  *   commands, so it cannot be kept;
  * - going off-hook for a dial or an answer, which drops pending DTE

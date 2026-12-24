@@ -80,11 +80,15 @@ test_single_ctrl_c_does_not_quit(void)
 static void
 test_hangup_leaves_dte_fd_alone(void)
 {
-  int saved = dup(0);
-  close(0);
   int sfd;
   m2k_t *ctx = test_pty_ctx(&sfd);
-  assert(ctx->tty.rfd == 0);
+  int saved = dup(0);
+  if (ctx->tty.rfd != 0)
+  {
+    assert(dup2(ctx->tty.rfd, 0) == 0);
+    close(ctx->tty.rfd);
+    ctx->tty.rfd = ctx->tty.wfd = 0;
+  }
   m2k_set_log_fn(ctx, verbose_capture_cb, NULL);
   assert(m2k_setup_answer(ctx, "0") == M2K_OK);
   int client = test_connect_client(test_local_port(m2k_get_answer_fd(ctx)));
