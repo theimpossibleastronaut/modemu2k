@@ -1019,7 +1019,7 @@ Typical usage</h2>
 <p>Both CMD and ONLINE drain the socket write buffer while the carrier is up, so a <span class="tt">+++</span> escape does not strand what had reached it and ATO resumes with it intact. A host can drain to zero from either state and should still bound the loop.</p>
 <dl class="section warning"><dt>Warning</dt><dd>Zero means "nothing left to send", which is not always the same as "everything was delivered". Three paths reach zero by discarding:<ul>
 <li>losing the carrier, since a dead socket has nothing to carry the bytes on;</li>
-<li>a <span class="tt">+++</span> escape, for DTE input still in the read buffer because the socket was backed up &ndash; command mode reads that buffer as AT commands, so it cannot be kept;</li>
+<li><a class="el" href="#a8497dabd96dab585f2e6255bd9414a0a" title="Request an immediate return to command mode from online mode.">m2k_escape()</a>, for DTE input still in the read buffer because the socket was backed up &ndash; command mode reads that buffer as AT commands, so it cannot be kept;</li>
 <li>going off-hook for a dial or an answer, which drops pending DTE input.</li>
 </ul>
 </dd>
