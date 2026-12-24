@@ -110,7 +110,7 @@ typedef enum
   M2K_STATE_DONE    /* PTY closed; m2k_run_done() returns true */
 } m2k_step_state;
 
-#define DEFAULT_PORT 23
+#define DEFAULT_PORT "23"
 
 // sock
 

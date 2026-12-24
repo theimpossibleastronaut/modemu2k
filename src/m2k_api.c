@@ -57,7 +57,7 @@ m2k_free(m2k_t *ctx)
      caller-owned. rfd == wfd in every owned case, so one close suffices. */
   if (ctx->tty.owned && ctx->tty.rfd >= 0)
     close(ctx->tty.rfd);
-  sockShutdown(&ctx->sock.conn);
+  m2k_sockDialAbort(ctx, &ctx->sock.conn);
   free(ctx);
 }
 

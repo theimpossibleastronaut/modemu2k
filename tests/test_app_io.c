@@ -133,6 +133,62 @@ test_pending_to_line_clears_when_carrier_drops(void)
   m2k_free(ctx);
 }
 
+/* A peer that resets the call after its last data (closing with our bytes
+   unread) raises POLLHUP while the DTE still has a backlog. Nothing that
+   arrived may be lost, however slowly the DTE reads. */
+static void
+test_slow_reader_gets_everything_after_reset(void)
+{
+  int srv = socket(AF_INET, SOCK_STREAM, 0);
+  assert(srv >= 0);
+  struct sockaddr_in addr = {0};
+  addr.sin_family = AF_INET;
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  assert(bind(srv, (struct sockaddr *) &addr, sizeof addr) == 0);
+  assert(listen(srv, 1) == 0);
+
+  m2k_t *ctx = m2k_new();
+  assert(ctx);
+  assert(m2k_setup_app_io(ctx) == M2K_OK);
+  assert(m2k_atcmd(ctx, "AT%R1") == M2K_OK);
+
+  char cmd[64];
+  int n = snprintf(cmd, sizeof cmd, "atd\"127.0.0.1 %d\"\r",
+                   test_local_port(srv));
+  size_t consumed = 0;
+  assert(m2k_write_from_app(ctx, cmd, n, &consumed) == M2K_OK);
+  for (int i = 0; i < 200 && !m2k_is_online(ctx); i++)
+    test_step(ctx);
+  assert(m2k_is_online(ctx));
+  int peer = accept(srv, NULL, NULL);
+  assert(peer >= 0);
+
+  assert(m2k_write_from_app(ctx, "unread", 6, &consumed) == M2K_OK);
+  for (int i = 0; i < 50 && m2k_pending_to_line(ctx); i++)
+    test_step_nowait(ctx);
+  static char data[8192];
+  memset(data, '#', sizeof data);
+  assert(write(peer, data, sizeof data) == (ssize_t) sizeof data);
+  close(peer);
+
+  size_t hashes = 0;
+  for (int i = 0; i < 2000 && (m2k_is_online(ctx) || m2k_has_pending_output(ctx));
+       i++)
+  {
+    char buf[64];
+    size_t got = 0;
+    test_step_nowait(ctx);
+    assert(m2k_read_to_app(ctx, buf, sizeof buf, &got) == M2K_OK);
+    for (size_t k = 0; k < got; k++)
+      hashes += buf[k] == '#';
+  }
+  assert(!m2k_is_online(ctx));
+  assert(hashes == sizeof data);
+
+  m2k_free(ctx);
+  close(srv);
+}
+
 static void
 test_pending_to_dte_counts_queued_bytes(void)
 {
@@ -292,6 +348,7 @@ main(void)
   test_has_pending_output_wrong_mode();
   test_pending_to_line_counts_unconsumed_bytes();
   test_pending_to_line_clears_when_carrier_drops();
+  test_slow_reader_gets_everything_after_reset();
   test_pending_to_dte_counts_queued_bytes();
   test_escape_in_cmd_mode();
   test_app_io_dte_cannot_quit();

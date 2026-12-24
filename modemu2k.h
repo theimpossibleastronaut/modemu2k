@@ -536,13 +536,14 @@ M2K_API size_t      m2k_pending_to_dte(const m2k_t *ctx);
  * - going off-hook for a dial or an answer, which drops pending DTE
  *   input.
  *
- * @warning In app-I/O mode the DIAL and ANSWER states never consume
- * the DTE-side buffer: nothing reads it until ONLINE, which discards
- * it. Bytes accepted by m2k_write_from_app() during a dial or an
- * answer wait are counted here until the call connects, then dropped
- * unsent: the count reaches zero because the data was discarded, not
- * because it went out. A host that wants back-pressure in those
- * states must apply it itself; m2k_is_online() is the test.
+ * @warning In app-I/O mode, bytes accepted by m2k_write_from_app()
+ * while a dial or an answer wait is in progress are never sent. During
+ * a dial, the next m2k_step() discards them, and anything other than
+ * CR, LF or NUL cancels the dial unless AT%D1 is set. During an answer
+ * wait they are counted here until the call connects, then discarded.
+ * Either way the count reaches zero without the data having gone out.
+ * A host that wants back-pressure in those states must apply it itself;
+ * m2k_is_online() is the test.
  *
  * Two things are deliberately not counted. An unfinished line in
  * telnet line mode is held until the DTE sends CR and is owed to

@@ -6,9 +6,7 @@
    Real modem firmware ignores CR/LF/NUL there; only a substantive byte
    cancels the dial.
 
-   Uses a real PTY (not app_io): the abort-on-input path is skipped
-   entirely in app_io mode, so this can only be exercised through
-   tty.rfd. */
+   Uses a real PTY. test_dial_step.c covers the same rule in app_io mode. */
 
 #include "test.h"
 #include "test_helpers.h"

@@ -963,43 +963,54 @@ dialPollfds(m2k_t *ctx, struct pollfd *fds, size_t *nfds_inout, int *timeout_ms)
   *timeout_ms = timevalRemainingMs(&ctx->dial.deadline);
 }
 
+/* V.250 abort-on-input, unless turned off with %D1.
+
+   Tolerate line terminators trailing the ATD command itself: DOS-style
+   DTEs send the command line as CR LF (e.g. `echo atd... > com1`), and
+   the LF arrives after dispatch, mid-DIAL. Real modem firmware ignores
+   CR/LF/NUL here; only a substantive byte cancels the dial. */
+static bool
+inputCancelsDial(m2k_t *ctx, const uchar *buf, size_t n)
+{
+  if (ctx->atcmd.pd)
+    return false;
+  for (size_t i = 0; i < n; i++)
+    if (buf[i] != '\r' && buf[i] != '\n' && buf[i] != '\0')
+      return true;
+  return false;
+}
+
 /* Returns 1 (connected — caller transitions to ONLINE), 0 (continue
    polling), -1 (dial failed — caller emits NOCARRIER + back to CMD). */
 static int
 dialIter(m2k_t *ctx, struct pollfd *fds, size_t nfds)
 {
-  /* User-cancel via TTY input (V.250 abort-on-input). Only meaningful
-     outside app_io; in app_io the host can call m2k_hangup() to abort.
-
-     Tolerate line terminators trailing the ATD command itself: DOS-style
-     DTEs send the command line as CR LF (e.g. `echo atd... > com1`), and
-     the LF arrives after dispatch, mid-DIAL. Real modem firmware ignores
-     CR/LF/NUL here; only a substantive byte cancels the dial. */
-  if (!ctx->step.app_io)
+  bool cancel = false;
+  if (ctx->step.app_io)
+  {
+    /* stepEnterDial() emptied the buffer, so all of this is new. */
+    cancel = inputCancelsDial(ctx, ctx->tty.bufR.ptr,
+                              ctx->tty.bufR.end - ctx->tty.bufR.ptr);
+    ttyBufRReset(ctx);
+  }
+  else
   {
     struct pollfd *p = findPollfd(fds, nfds, ctx->tty.rfd);
     if (p && (p->revents & READ_EV))
     {
       uchar junk[64];
       ssize_t n = read(ctx->tty.rfd, junk, sizeof junk);
-      int cancel = 0;
       if (n > 0)
-      {
-        for (ssize_t i = 0; i < n; i++)
-          if (junk[i] != '\r' && junk[i] != '\n' && junk[i] != '\0')
-            cancel = 1;
-      }
+        cancel = inputCancelsDial(ctx, junk, n);
       else if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK &&
                           errno != EINTR))
-      {
-        cancel = 1; /* TTY gone (EOF/EIO): no one left to answer to. */
-      }
-      if (cancel)
-      {
-        m2k_sockDialAbort(ctx, &ctx->sock.conn);
-        return -1;
-      }
+        cancel = true; /* TTY gone (EOF/EIO): no one left to answer to. */
     }
+  }
+  if (cancel)
+  {
+    m2k_sockDialAbort(ctx, &ctx->sock.conn);
+    return -1;
   }
   /* Whether the socket fired or the deadline elapsed, ask Progress. */
   return m2k_sockDialProgress(ctx, &ctx->sock.conn);
@@ -1088,7 +1099,9 @@ onlinePollfds(m2k_t *ctx, struct pollfd *fds, size_t *nfds_inout, int *timeout_m
   if (sockBufWHasData(ctx)) sock_ev |= POLLOUT;
   /* m2k_hangup() closes the socket (fd 0) but leaves the move to CMD to
      the next step; offering fd 0 here would be the host's stdin. */
-  if (sock->alive)
+  /* Nor offer a socket there is nothing to do with: poll() reports POLLHUP
+     even when it isn't asked for, so a loop would spin on it. */
+  if (sock->alive && sock_ev)
   {
     fds[n].fd = sock->fd;
     fds[n].events = sock_ev;
@@ -1159,7 +1172,8 @@ onlineIter(m2k_t *ctx, struct pollfd *fds, size_t nfds)
     }
   }
 
-  if (sp && (sp->revents & READ_EV))
+  /* POLLHUP can come with more to read than the DTE has room for. */
+  if (sp && (sp->revents & READ_EV) && ttyBufWReady(ctx))
   {
     sockBufRead(ctx, sock);
     sockReadLoop(ctx, sock);

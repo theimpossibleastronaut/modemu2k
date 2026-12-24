@@ -12,6 +12,12 @@
     right after the guard being lost, and a pending +++ carrying over
     into the next call
   * Fix garbled telnet command names in debug output on musl
+  * Typing during a dial cancels it in app-I/O mode too, and AT%D1 turns
+    that off again
+  * ATD accepts a service name as the port again (ATD"host telnet")
+  * Fix lost data when the peer resets the call while the DTE is still
+    reading
+  * m2k_free() no longer leaks memory when a dial is in progress
   * AT%Q and a double Ctrl-C no longer end the session in app-I/O mode
   * m2k_get_pollfds() no longer returns fd 0 (stdin) after a hangup
   * The static library can be linked into a program that has its own flex

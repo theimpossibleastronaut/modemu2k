@@ -162,6 +162,45 @@ test_step_dial_refused(void)
   m2k_free(ctx);
 }
 
+/* A dial is abandoned by typing, but not by the LF of a CR LF line end,
+   and not at all with %D1. */
+static void
+test_step_dial_canceled_by_input(void)
+{
+  static const struct
+  {
+    const char *typed, *setting;
+    int cancels;
+  } cases[] = {{"\n", "AT%D0", 0}, {"x", "AT%D1", 0}, {"ATH\r", "AT%D0", 1}};
+
+  for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++)
+  {
+    m2k_t *ctx = m2k_new();
+    assert(ctx);
+    assert(m2k_setup_app_io(ctx) == M2K_OK);
+    m2k_atcmd(ctx, "ATS7=30");
+    m2k_atcmd(ctx, cases[i].setting);
+    push_atd(ctx, "192.0.2.1", 1);
+    test_step_nowait(ctx);
+    if (is_idle_cmd(ctx)) /* no route: the dial failed outright */
+    {
+      m2k_free(ctx);
+      return;
+    }
+
+    size_t consumed, total = 0;
+    char out[256];
+    assert(m2k_write_from_app(ctx, cases[i].typed, strlen(cases[i].typed),
+                              &consumed) == M2K_OK);
+    test_step_drain(ctx, out, sizeof out, &total);
+    assert(is_idle_cmd(ctx) == cases[i].cancels);
+    assert(!strstr(out, "NO CARRIER") == !cases[i].cancels);
+    /* What was typed is used up, not left to run as a command. */
+    assert(m2k_pending_to_line(ctx) == 0);
+    m2k_free(ctx);
+  }
+}
+
 static void
 test_step_dial_s7_timeout(void)
 {
@@ -217,6 +256,7 @@ main(void)
   test_step_dial_reaches_online();
   test_step_dial_no_blocking();
   test_step_dial_refused();
+  test_step_dial_canceled_by_input();
   test_step_dial_s7_timeout();
   test_step_dial_localhost_fallback();
   return 0;

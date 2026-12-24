@@ -189,21 +189,19 @@ m2k_sockDial(m2k_t *ctx, st_sock *sock)
   hints.ai_flags = 0;
   hints.ai_protocol = 0; /* Any protocol */
 
-  char out_port[PORT_MAX + 1];
-  if ((size_t) snprintf(out_port, sizeof out_port, "%d",
-                        ctx->atcmd.d.port.type == ATDP_NUL
-                          ? DEFAULT_PORT
-                          : atoi(ctx->atcmd.d.port.str)) >= sizeof out_port)
-    return 1;
+  /* getaddrinfo() takes a number or a service name such as "telnet" */
+  const char *port = ctx->atcmd.d.port.type == ATDP_NUL
+                       ? DEFAULT_PORT
+                       : ctx->atcmd.d.port.str;
 
   if (ctx->atcmd.d.port.type != ATDP_NUL)
     ctx->telOpt.sentReqs = 1; /* skip sending option requests */
 
-  int s = getaddrinfo(ctx->atcmd.d.addr.str, out_port, &hints, &result);
+  int s = getaddrinfo(ctx->atcmd.d.addr.str, port, &hints, &result);
   if (s != 0)
   {
-    m2k_err_set(ctx, "Host address lookup failed for %s: %s\n",
-                ctx->atcmd.d.addr.str, gai_strerror(s));
+    m2k_err_set(ctx, "Address lookup failed for %s:%s: %s\n",
+                ctx->atcmd.d.addr.str, port, gai_strerror(s));
     return 1;
   }
 
@@ -331,7 +329,7 @@ m2k_sockDial(m2k_t *ctx, st_sock *sock)
   if (result)
     freeaddrinfo(result);
   m2k_err_set(ctx, "Could not connect to %s:%s (no address worked)\n",
-              ctx->atcmd.d.addr.str, out_port);
+              ctx->atcmd.d.addr.str, port);
   return 1;
 }
 
@@ -399,22 +397,20 @@ m2k_sockDialStart(m2k_t *ctx, st_sock *sock)
   hints.ai_family = AF_UNSPEC;
   hints.ai_socktype = SOCK_STREAM;
 
-  char out_port[PORT_MAX + 1];
-  if ((size_t) snprintf(out_port, sizeof out_port, "%d",
-                        ctx->atcmd.d.port.type == ATDP_NUL
-                          ? DEFAULT_PORT
-                          : atoi(ctx->atcmd.d.port.str)) >= sizeof out_port)
-    return -1;
+  /* getaddrinfo() takes a number or a service name such as "telnet" */
+  const char *port = ctx->atcmd.d.port.type == ATDP_NUL
+                       ? DEFAULT_PORT
+                       : ctx->atcmd.d.port.str;
 
   if (ctx->atcmd.d.port.type != ATDP_NUL)
     ctx->telOpt.sentReqs = 1;
 
-  int s = getaddrinfo(ctx->atcmd.d.addr.str, out_port, &hints,
+  int s = getaddrinfo(ctx->atcmd.d.addr.str, port, &hints,
                       &ctx->dial.result);
   if (s != 0)
   {
-    m2k_err_set(ctx, "Host address lookup failed for %s: %s\n",
-                ctx->atcmd.d.addr.str, gai_strerror(s));
+    m2k_err_set(ctx, "Address lookup failed for %s:%s: %s\n",
+                ctx->atcmd.d.addr.str, port, gai_strerror(s));
     ctx->dial.result = NULL;
     return -1;
   }
@@ -432,7 +428,7 @@ m2k_sockDialStart(m2k_t *ctx, st_sock *sock)
   freeaddrinfo(ctx->dial.result);
   ctx->dial.result = NULL;
   m2k_err_set(ctx, "Could not connect to %s:%s (no address worked)\n",
-              ctx->atcmd.d.addr.str, out_port);
+              ctx->atcmd.d.addr.str, port);
   return -1;
 }
 
