@@ -11,6 +11,7 @@
   * Fix +++ guard timing when input arrives in batches, a command sent
     right after the guard being lost, and a pending +++ carrying over
     into the next call
+  * Fix garbled telnet command names in debug output on musl
   * AT%Q and a double Ctrl-C no longer end the session in app-I/O mode
   * m2k_get_pollfds() no longer returns fd 0 (stdin) after a hangup
   * The static library can be linked into a program that has its own flex

@@ -75,13 +75,14 @@ telcmdStr(int cmd)
 #endif
   if (cmd >= TELCMD_FIRST)
   {
-    return telcmds[cmd - TELCMD_FIRST];
+    /* musl's telcmds is a compound literal, gone once this returns */
+    snprintf(str, sizeof str, "%s", telcmds[cmd - TELCMD_FIRST]);
   }
   else
   {
     sprintf(str, "?(%d)", cmd);
-    return str;
   }
+  return str;
 }
 
 
